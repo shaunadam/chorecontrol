@@ -208,9 +208,12 @@ Can do early                 Can do early                   together
 **Today (parent)**, one column on a phone, this layout on a laptop
 
 ```
-Waiting for you (2)
-  Emma · Dishes · 10 pts            [Redo] [✓ Approve]
-  Jack · Ice cream · −20 pts        [Decline] [✓ Approve]
+✓ Chores to check (2)                         [Approve all chores]
+  Emma · Dishes · 10 pts                       [Redo] [Approve]
+  Jack · Reading · 5 pts                       [Redo] [Approve]
+🎁 Rewards to OK (2)                          [Approve all rewards]
+  Emma · Stay up 30 min · spends 40, 120 left  [Not now] [Approve]
+  Jack · Ice cream · spends 50, 5 left         [Not now] [Approve]
 
 Emma  120 pts   3 of 5 done     Jack  45 pts   All done 🎉
   ! Trash       overdue 1 day     ✓ Make bed
@@ -220,6 +223,8 @@ Emma  120 pts   3 of 5 done     Jack  45 pts   All done 🎉
                                   Up for grabs
 Coming up   Tomorrow 4 · Sat 2      Clean garage  20 pts  together
 ```
+
+Chores and rewards are separate groups with their own colour, icon and approve-all, because one gives points and the other spends them. Neither approve-all touches the other group.
 
 Undo appears right after every action, on the wall and for parents. A kid who signs in on their own phone gets their column of the wall; it isn't a separate design in 2.0.
 

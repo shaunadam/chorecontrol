@@ -66,11 +66,17 @@ small{font-size:.82em;color:var(--soft)}
 .page>header{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-bottom:18px}
 .page h1{font-size:32px;line-height:1.05;margin-right:auto}
 .page h2{font-size:20px;margin-bottom:8px}
-.wait{background:var(--sun);color:#1d1b22;margin-inline:-16px;padding:16px;margin-bottom:22px}
+.waits{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,420px),1fr));margin:0 -16px 22px}
+.wait{background:var(--sun);color:#1d1b22;padding:16px}
+.wait h2{display:flex;align-items:center;gap:10px;margin:0 auto 0 0}
+.wait h2 svg{width:28px;height:28px;flex:none;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.wait>header{display:flex;flex-wrap:wrap;gap:8px;align-items:center;min-height:44px;margin-bottom:12px}
 .wait small{color:#4b3c0c}
 .wait .row{border-color:#0003}
 .wait button{background:#fff;color:#1d1b22;border-color:#fff}
 .wait button.solid{background:#1d1b22;color:#fff;border-color:#1d1b22}
+.wait.gift{background:#0b6b57;color:#fff}.gift small{color:#d5efe8}.gift .row{border-color:#fff5}
+.gift button{background:none;color:#fff;border-color:#fff}.gift button.solid{background:#fff;color:#0b6b57;border-color:#fff}
 .row{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center;padding:12px 0;border-top:1px solid var(--line)}
 .row>p{flex:1 1 190px}.row>p small{display:block}
 .btns{display:flex;flex-wrap:wrap;gap:8px}
@@ -198,7 +204,7 @@ function seed(){
     E('plants','x',['jack'],T-1,'redo','The one in the hallway is still dry'),
     E('bed','emma',['emma'],T,'approved'),E('bed','jack',['jack'],T,'approved'),E('read','jack',['jack'],T,'waiting')];
   return{day:T,next:100,kids:[{id:'emma',name:'Emma',cls:'coral',hex:'#c23d1a',pts:120,goal:'film',praise:null},{id:'jack',name:'Jack',cls:'blue',hex:'#1562ab',pts:45,goal:'ice',praise:{text:'Thank you!',chore:'Feed the cat'}}],
-    chores,done,rewards:[{id:'ice',name:'Ice cream trip',cost:50},{id:'late',name:'Stay up 30 minutes',cost:40},{id:'film',name:'Pick the movie',cost:150},{id:'friend',name:'Friend sleeps over',cost:300}],asks:[],draft:null};
+    chores,done,rewards:[{id:'ice',name:'Ice cream trip',cost:50},{id:'late',name:'Stay up 30 minutes',cost:40},{id:'film',name:'Pick the movie',cost:150},{id:'friend',name:'Friend sleeps over',cost:300}],asks:[{id:90,kid:'emma',reward:'late'},{id:91,kid:'jack',reward:'late'}],draft:null};
 }
 let S,view='wall',wallTab='chores',sel={},undo=null,timer,picking=null;
 const kid=i=>S.kids.find(k=>k.id===i);
@@ -280,11 +286,11 @@ function wall(){
 
 /* ---- parent ---- */
 function parent(){
-  const w=S.done.filter(e=>e.state==='waiting'),n=w.length+S.asks.length;
+  const w=S.done.filter(e=>e.state==='waiting');
   const notes=['Nearly, have another look','One bit was missed','Please put things away too'];
-  const rows=w.map(e=>`<div class="row"><p><strong>${esc(names(e.kids))}: ${esc(e.name)}</strong><small>${e.pts} points${e.kids.length>1?' each':''} · done ${e.day===S.day?'today':e.day===S.day-1?'yesterday':fmt(e.day,{weekday:'long'})}</small></p>
-    <div class="btns">${picking===e.id?notes.map(t=>`<button data-a="redo" data-e="${e.id}" data-v="${t}">${t}</button>`).join('')+'<button class="plain" data-a="pick">Cancel</button>':`<button data-a="pick" data-e="${e.id}">Redo</button><button class="solid" data-a="ok" data-e="${e.id}">Approve</button>`}</div></div>`).join('')
-  +S.asks.map(a=>{const r=S.rewards.find(r=>r.id===a.reward);return `<div class="row"><p><strong>${esc(kid(a.kid).name)}: ${esc(r.name)}</strong><small>Reward for ${r.cost} points</small></p><div class="btns"><button data-a="no" data-e="${a.id}">Not now</button><button class="solid" data-a="yes" data-e="${a.id}">Approve</button></div></div>`}).join('');
+  const chore=w.map(e=>`<div class="row"><p><strong>${esc(names(e.kids))}: ${esc(e.name)}</strong><small>${e.pts} points${e.kids.length>1?' each':''} · done ${e.day===S.day?'today':e.day===S.day-1?'yesterday':fmt(e.day,{weekday:'long'})}</small></p>
+    <div class="btns">${picking===e.id?notes.map(t=>`<button data-a="redo" data-e="${e.id}" data-v="${t}">${t}</button>`).join('')+'<button class="plain" data-a="pick">Cancel</button>':`<button data-a="pick" data-e="${e.id}">Redo</button><button class="solid" data-a="ok" data-e="${e.id}">Approve</button>`}</div></div>`).join('');
+  const gifts=S.asks.map(a=>{const r=S.rewards.find(r=>r.id===a.reward);return `<div class="row"><p><strong>${esc(kid(a.kid).name)}: ${esc(r.name)}</strong><small>Spends ${r.cost} points, ${kid(a.kid).pts} left after</small></p><div class="btns"><button data-a="no" data-e="${a.id}">Not now</button><button class="solid" data-a="yes" data-e="${a.id}">Approve</button></div></div>`}).join('');
   const ks=S.kids.map(k=>{const b=board(k),li=(a,t,c='')=>`<li><span>${esc(a)}</span><span class="${c}">${t}</span></li>`;const today=b.done.filter(e=>e.day===S.day);
     return `<section class="kid ${k.cls}"><div class="top"><h2>${esc(k.name)}</h2><strong>${k.pts} points</strong></div><small>${today.length} of ${today.length+b.now.length} done today</small><ul>
     ${b.now.map(t=>li(t.c.name,t.redo?'redo asked':timing(t,S.day,1),!t.redo&&t.due<S.day?'late':'')).join('')}${b.done.map(e=>li('✓ '+e.name,e.state==='waiting'?'waiting for you':'approved')).join('')}${b.early.map(t=>li(t.c.name,timing(t,S.day)+', can do early')).join('')}</ul></section>`}).join('');
@@ -292,7 +298,7 @@ function parent(){
   const slipped=S.chores.filter(c=>['once','repeat'].includes(c.when)&&!c.paused).flatMap(c=>(c.who==='each'?c.kids:['x']).flatMap(s=>dates(c,S.day-c.late-1,S.day-c.late-1).filter(d=>!S.done.some(e=>e.c===c.id&&e.s===s&&e.due===d)).map(d=>c.name+(c.who==='each'?' ('+kid(s).name+')':c.who==='turns'?' ('+kid(turnKid(c,nthTurn(c,d))).name+')':''))));
   const soon=[];for(let d=S.day+1;d<=S.day+7;d++){const a=S.chores.filter(c=>!c.paused&&!(c.unit==='day'&&c.every===1&&c.when==='repeat')&&falls(c,d)).map(c=>c.name);if(a.length)soon.push(`<li><span>${fmt(d,{weekday:'long'})}</span><span>${esc(a.join(', '))}</span></li>`)}
   return `<main class="page"><header><h1>Today</h1><button data-a="go" data-v="chores">All chores</button><button class="solid" data-a="new">New chore</button></header>
-  ${n?`<section class="wait"><header class="row" style="border:0;padding-top:0"><h2 style="margin:0 auto 0 0">Waiting for you (${n})</h2>${w.length>1?'<button data-a="okall">Approve all chores</button>':''}</header>${rows}</section>`:'<p style="margin-bottom:22px">Nothing is waiting for you.</p>'}
+  ${chore||gifts?`<div class="waits">${chore?`<section class="wait"><header><h2><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M7.500 12.500l3 3 6-6.500"/></svg>Chores to check (${w.length})</h2>${w.length>1?'<button data-a="okall">Approve all chores</button>':''}</header>${chore}</section>`:''}${gifts?`<section class="wait gift"><header><h2><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 8h18v4H3zM5 12v9h14v-9M12 8v13M12 8C9 8 6.500 6.500 7 4.500S11 3 12 8c1-5 4.500-5.500 5-3.500S15 8 12 8"/></svg>Rewards to OK (${S.asks.length})</h2>${S.asks.length>1?'<button data-a="yesall">Approve all rewards</button>':''}</header>${gifts}</section>`:''}</div>`:'<p style="margin-bottom:22px">Nothing is waiting for you.</p>'}
   <div class="duo">${ks}<section class="kid"><h2>Up for grabs</h2><ul>${grabs.map(t=>`<li><span>${esc(t.c.name)}</span><span>${timing(t,S.day)}</span></li>`).join('')||'<li>Nothing right now</li>'}</ul></section>
   <section class="kid" style="--c:var(--line)"><h2>Coming up</h2><ul>${soon.join('')||'<li>Only the daily chores</li>'}</ul>${slipped.length?`<p style="margin-top:12px"><small>Didn't happen: ${esc(slipped.join(', '))}. No points lost, and the kids don't see this.</small></p>`:''}</section></div></main>`;
 }
@@ -367,9 +373,10 @@ const A={
   ask:d=>{const r=S.rewards.find(r=>r.id===d.r);act(`You earned it, ${kid(d.k).name}! A parent will confirm`,()=>{kid(d.k).pts-=r.cost;S.asks.push({id:S.next++,kid:d.k,reward:r.id})})},
   pick:d=>{picking=d.e?+d.e:null;draw()},
   ok:d=>{const e=S.done.find(e=>e.id===+d.e);act(`Approved. Say something to ${names(e.kids)}?`,()=>{const x=S.done.find(x=>x.id===e.id);x.state='approved';earn(x)},['Great job!','Thank you!'].map(t=>`<button data-a="praise" data-e="${e.id}" data-v="${t}">${t}</button>`).join(''))},
-  okall:()=>act('All approved',()=>S.done.filter(e=>e.state==='waiting').forEach(e=>{e.state='approved';earn(e)})),
+  okall:()=>act('All chores approved',()=>S.done.filter(e=>e.state==='waiting').forEach(e=>{e.state='approved';earn(e)})),
   praise:d=>{const e=S.done.find(e=>e.id===+d.e);act('It will show on the wall',()=>e.kids.forEach(k=>kid(k).praise={text:d.v,chore:e.name}))},
   redo:d=>{picking=null;act('Sent back, still worth full points',()=>Object.assign(S.done.find(e=>e.id===+d.e),{state:'redo',note:d.v}))},
+  yesall:()=>act('All rewards approved',()=>S.asks=[]),
   yes:d=>act('Reward approved',()=>S.asks=S.asks.filter(a=>a.id!==+d.e)),
   no:d=>act('Points given back',()=>{const a=S.asks.find(a=>a.id===+d.e);kid(a.kid).pts+=S.rewards.find(r=>r.id===a.reward).cost;S.asks=S.asks.filter(x=>x!==a)}),
   undo:()=>{if(undo){S=JSON.parse(undo);undo=null;save();draw();toast('Undone','',false)}},
