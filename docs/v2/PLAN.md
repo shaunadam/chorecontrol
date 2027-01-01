@@ -9,6 +9,17 @@ Based on the findings in [REVIEW.md](REVIEW.md). Work happens on a separate bran
 3. **Creating a chore** takes under 30 seconds on a phone and shows exactly which dates and which kids result, before saving.
 4. **Home Assistant and the UI never disagree**, because they use the same code.
 
+## Carrot, not stick
+
+ChoreControl rewards what gets done. It never punishes what doesn't.
+
+- **Points only go down when a kid spends them** (or a parent corrects a mistake). Missed, late and redone chores never cost anything.
+- **Late still earns full points** for as long as the chore is open. There is no reduced late rate.
+- **Together pays everyone in full.** Helping is never worth less than working alone.
+- **Kids see what's possible, not what went wrong.** The wall says "from yesterday, still worth 5", not "overdue". A missed chore simply leaves the wall; only parents see that it slipped.
+- **A redo is "almost there"**, with the parent's note and the full points still on offer.
+- **Good work gets noticed.** Finishing fills a star, kids pick a reward to save for, and a parent can add a thank-you that appears on the wall when approving.
+
 ## How it's used
 
 | Who | Where | Needs |
@@ -24,11 +35,9 @@ Today the web app is shown on the wall through a webpage dashboard. 1.x isn't in
 |---|---|---|
 | D1 | One Home Assistant integration, or add-on + integration? | **One integration.** Agreed; can still change until phase 2 |
 | D2 | Is there 1.x data to keep? | **Settled:** only current point totals, entered by hand as starting balances. No importer |
-| D3 | Together chores: full points each, or split? | Open. Default: full points each, as today; split as an option |
+| D3 | Together chores: full points each, or split? | **Settled:** full points each. No split option |
 | D4 | Main devices? | **Settled:** wall screen for kids, phone for parents |
-| D5 | Missed chores: lose points? | Open. Default: no, just no points earned |
-
-D3 and D5 are needed before phase 1 finishes.
+| D5 | Missed chores: lose points? | **Settled:** no. No penalties of any kind |
 
 ### D1: one integration, or add-on + integration
 
@@ -88,7 +97,7 @@ One choice of four. All four use the same tables and the same done/approve/redo 
 | **Each** | Make your bed | Every chosen kid has their own turn |
 | **Anyone** | Empty the dishwasher | First to do it gets it |
 | **Take turns** | Take out the trash | Rotates; shows whose turn it is and who's next |
-| **Together** | Clean the garage | One or more join in; a parent can approve whoever did it at any time |
+| **Together** | Clean the garage | One or more join in and each earns full points; a parent can approve whoever did it at any time |
 
 ### When
 
@@ -97,7 +106,7 @@ One schedule format, one function that turns it into dates.
 | Option | Notes |
 |---|---|
 | **One time** | On a date |
-| **Repeats** | Every N days, weeks on chosen weekdays, or months (day 15, last day, first Saturday). Always counted from the start date |
+| **Repeats** | Every N days, weeks on chosen weekdays, or months (day 15, last day, first Saturday). Always counted from the first matching date, so "every 2 weeks on Friday" never skips the first Friday |
 | **After it's done** | N days after last completion, e.g. change the filter |
 | **Anytime** | No date. Available again straight away, after N days, or never |
 
@@ -109,10 +118,12 @@ Every turn has *opens*, *due* and *closes*. Labels are **calculated** from those
 
 `Coming up → Can do early → Due today → Overdue → Missed`
 
+Those are the parent's words. Kids see *Can do early*, *To do* and *From yesterday*, and never *Overdue* or *Missed*.
+
 The only stored states are **open, waiting, approved, skipped, missed**. Rules:
 
 - Work that has been submitted can never become missed.
-- A redo always gives at least until the end of the next day, and is not counted late if the first attempt was on time.
+- A redo always gives at least until the end of the next day, for full points.
 - "No approval needed" approves immediately.
 - Only turns that are open or have been acted on are stored. Future dates are calculated, so editing a chore never leaves stale ones behind.
 
@@ -121,9 +132,9 @@ The only stored states are **open, waiting, approved, skipped, missed**. Rules:
 | Table | Holds |
 |---|---|
 | `member` | Name, colour, avatar, role (parent or kid), linked Home Assistant user, notify target |
-| `chore`, `chore_member` | Definition, schedule, who, points, late rule, approval rule, bonus flag |
+| `chore`, `chore_member` | Definition, schedule, who, points, how long it stays open, approval rule, bonus flag |
 | `turn` | Chore, period, opens/due/closes, state. Unique per chore + period + kid slot, so duplicates are impossible |
-| `participation` | Who did it, when, late or not, outcome, note. One row per kid, for **all four** options |
+| `participation` | Who did it, when, late or not, outcome, redo note, thank-you. One row per kid, for **all four** options |
 | `reward`, `redemption` | As today |
 | `ledger` | Every points change, append-only, beginning with an optional starting balance. The balance is its sum; undo adds a reversing entry |
 
@@ -163,7 +174,7 @@ A parent is whoever you mark as one in ChoreControl. They don't need to be a Hom
 - **To-do list per kid:** the built-in to-do card, voice and automations work without extra cards. Ticking an item means Done.
 - **Household:** waiting for approval (chores and rewards), one calendar.
 - **Actions:** done, approve, redo, skip, undo, redeem, adjust points. They take a kid and a chore by name, not database numbers.
-- **Notifications:** built in, with Approve and Redo buttons, daily reminder and overdue nudge, set per person.
+- **Notifications:** built in, with Approve and Redo buttons, daily reminder, and good news for kids (approved, thank-you, reward within reach). Set per person. Overdue summaries go to parents only.
 - **Dropped:** one button entity per chore. They constantly appear and disappear, clutter the registry, and need a third-party card.
 
 ## Screens
@@ -181,7 +192,7 @@ EMMA            120 pts      JACK             45 pts      UP FOR GRABS
 Ice cream at 150             Movie night at 50
 ────────────────────────     ────────────────────────     ─────────────────────
 ! Trash      5   [ Done ]    ○ Homework  10  [ Done ]     Dishwasher   5
-  overdue 1 day              ○ Feed cat   5  [ Done ]       [Emma] [Jack]
+  from yesterday             ○ Feed cat   5  [ Done ]       [Emma] [Jack]
 ○ Homework  10   [ Done ]                                 Clean garage 20 each
 Can do early                 Can do early                   together
   Laundry 10 · Sat           Nothing                        [Emma] [Jack]
@@ -223,7 +234,7 @@ When    ( One time ) (•Repeats ) ( After done ) ( Anytime )
 
   Next:  Thu 7 Jan Emma · Thu 14 Jan Jack · Thu 21 Jan Emma
 
-▸ More options   can do early: same day · late: 1 day, half points ·
+▸ More options   can do early: same day · stays open: 1 day after ·
                  approval: parent
                                                      [ Save ]
 ```
@@ -237,6 +248,7 @@ Each ends with something you can check. Don't start the next until it passes.
 ### Phase 0: agree the experience (small)
 - Clickable prototype of the wall, Today (parent phone) and Create a chore, using realistic sample data. Open it on the actual wall monitor and your phone.
 - **Done when:** a kid has used it on the wall with the mouse, you've used it on your phone, and the words make sense.
+- Built: [prototype/](prototype/). Waiting for your family to try it.
 
 ### Phase 1: the core (medium)
 - `schedule`, `rules`, `service`, `views`, `store`, in plain Python.
@@ -271,7 +283,7 @@ If D1 changes, phase 1 is unchanged. Phase 2 becomes a rebuilt server plus a cli
 
 ## Not in 2.0
 
-Streaks, badges, leaderboards, photo proof, allowance payouts, shared reward pools, and "I'll do it" reservations. The ledger and participation tables leave room for all of them. They wait until the basics have been solid for a month.
+Streaks (a broken one feels like a penalty), an on-time bonus, badges, leaderboards, photo proof, allowance payouts, shared reward pools, and "I'll do it" reservations. The ledger and participation tables leave room for all of them. They wait until the basics have been solid for a month.
 
 ## Risks
 
