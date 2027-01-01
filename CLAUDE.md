@@ -26,6 +26,15 @@ PYTHONPATH=chorecontrol FLASK_APP=app.py flask db upgrade
 PYTHONPATH=chorecontrol FLASK_APP=app.py flask run
 ```
 
+### ChoreControl 2.0 (in progress)
+Plan: `docs/v2/PLAN.md`. The core is plain Python in `custom_components/chorecontrol/core/`
+and must never import Home Assistant. Every rule lives there; screens, entities and jobs
+only call `core.Service`.
+```bash
+# Core tests (needs only pytest; add -n auto with pytest-xdist)
+python3 -m pytest tests_core
+```
+
 ### Pre-commit Hooks
 This project uses ruff, black, mypy, and bandit. Run before committing:
 ```bash

@@ -1,0 +1,221 @@
+"""What the screens show. Reads only.
+
+Timing comes back as a code, and each screen chooses its own words: a parent sees
+"1 day overdue" where a kid sees "from yesterday".
+"""
+
+from __future__ import annotations
+
+from datetime import date
+from itertools import islice
+from typing import TYPE_CHECKING, Any
+
+from . import rules
+from .model import APPROVED, MISSED, OPEN, SHARED, WAITING, Chore, OpenTurn, Turn
+from .schedule import DAY, Pauses, Schedule, windows
+
+if TYPE_CHECKING:
+    from collections.abc import Sequence
+
+    from .store import Store
+
+PARENTS_ONLY = ("chores_to_check", "rewards_to_ok", "slipped")
+
+
+def timing(item: OpenTurn, today: date) -> str:
+    """Return redo, anytime, early, today or late."""
+    if item.redo:
+        return "redo"
+    if item.due is None:
+        return "anytime"
+    if item.due == today:
+        return "today"
+    return "early" if item.due > today else "late"
+
+
+def _optional(chore: Chore) -> bool:
+    return chore.bonus or chore.schedule.kind == "anytime"
+
+
+def _item(item: OpenTurn, today: date) -> dict[str, Any]:
+    chore = item.chore
+    return {
+        **item.key,
+        "name": chore.name,
+        "description": chore.description,
+        "icon": chore.icon,
+        "who": chore.who,
+        "kids": list(chore.kids),
+        "points": chore.points,
+        "timing": timing(item, today),
+        "due": item.due.isoformat() if item.due else None,
+        "closes": item.closes.isoformat() if item.closes else None,
+        "note": item.turn.note if item.turn else None,
+        "bonus": _optional(chore),
+    }
+
+
+def _stored(turn: Turn, chore: Chore) -> dict[str, Any]:
+    return {
+        "turn_id": turn.id,
+        "chore_id": turn.chore_id,
+        "period": turn.period,
+        "slot": turn.slot,
+        "name": chore.name,
+        "icon": chore.icon,
+        "who": chore.who,
+        "kids": list(turn.kids),
+        "points": turn.points,
+        "state": turn.state,
+        "late": turn.late,
+        "done_on": turn.acted_on.isoformat() if turn.acted_on else None,
+        "done_at": turn.done_at,
+        "thanks": turn.thanks,
+    }
+
+
+def board(store: Store, today: date) -> dict[str, Any]:
+    """Return the whole family's day."""
+    chores, members, balances = store.chores(), store.members(), store.balances()
+    recent = store.recent_turns()
+    rewards = store.rewards()
+    items = [
+        item
+        for chore in chores.values()
+        for item in rules.open_turns(chore, recent.get(chore.id, []), store.pauses(chore.id), today)
+    ]
+    items.sort(key=lambda i: (i.due or date.max, i.chore.id))
+    turns = [t for found in recent.values() for t in found]
+    waiting = [t for t in turns if t.state == WAITING]
+    asked = store.redemptions("state = 'waiting'")
+    kids = []
+    for kid in members.values():
+        if kid.role != "kid" or kid.archived:
+            continue
+        own = [
+            i for i in items if (kid.id in i.turn.kids if i.turn and i.redo else i.kid_id == kid.id)
+        ]
+        needed = [i for i in own if i.redo or not _optional(i.chore)]
+        todo = [i for i in needed if i.redo or (i.due is not None and i.due <= today)]
+        done = [
+            t
+            for t in turns
+            if kid.id in t.kids
+            and (t.state == WAITING or (t.state == APPROVED and t.acted_on == today))
+        ]
+        finished = sum(t.acted_on == today and not _optional(chores[t.chore_id]) for t in done)
+        goal = rewards.get(kid.goal_id or 0)
+        kids.append(
+            {
+                "id": kid.id,
+                "name": kid.name,
+                "color": kid.color,
+                "avatar": kid.avatar,
+                "points": balances[kid.id],
+                "on_the_way": sum(t.points for t in done if t.state == WAITING),
+                "goal": {"id": goal.id, "name": goal.name, "cost": goal.cost} if goal else None,
+                "finished": finished,
+                "total": finished + len(todo),
+                "todo": [_item(i, today) for i in todo],
+                "early": [_item(i, today) for i in needed if i not in todo],
+                "bonus": [_item(i, today) for i in own if i not in needed],
+                "done": [_stored(t, chores[t.chore_id]) for t in done],
+                "thanks": [
+                    {"words": t.thanks, "name": chores[t.chore_id].name}
+                    for t in turns
+                    if t.thanks
+                    and kid.id in t.kids
+                    and t.decided_on is not None
+                    and t.decided_on >= today - DAY
+                ],
+            }
+        )
+    return {
+        "today": today.isoformat(),
+        "holiday": store.pauses(None).off(today),
+        "kids": kids,
+        "up_for_grabs": [_item(i, today) for i in items if i.kid_id is None and not i.redo],
+        "can_join": [
+            _stored(t, chores[t.chore_id])
+            for t in waiting
+            if chores[t.chore_id].who == "together" and set(chores[t.chore_id].kids) - set(t.kids)
+        ],
+        "chores_to_check": [_stored(t, chores[t.chore_id]) for t in waiting],
+        "rewards_to_ok": [
+            {
+                "redemption_id": r.id,
+                "kid_id": r.member_id,
+                "reward_id": r.reward_id,
+                "name": rewards[r.reward_id].name,
+                "cost": r.cost,
+                "left": balances[r.member_id],
+                "asked_on": r.asked_on.isoformat(),
+            }
+            for r in asked
+        ],
+        "slipped": [
+            {
+                "name": chores[t.chore_id].name,
+                "kid_id": t.kid_id,
+                "due": t.due.isoformat() if t.due else None,
+            }
+            for t in turns
+            if t.state == MISSED and t.closes and t.closes >= today - DAY
+        ],
+    }
+
+
+def upcoming(store: Store, after: date, last: date) -> list[dict[str, Any]]:
+    """Return dated chores due after one day, up to and including another."""
+    out = []
+    recent = store.recent_turns()
+    for chore in store.chores().values():
+        if chore.archived or not chore.kids or not chore.schedule.dated:
+            continue
+        stored = {(t.period, t.slot): t for t in recent.get(chore.id, [])}
+        finished = {key for key, t in stored.items() if t.state != OPEN}
+        for window in windows(chore.schedule, store.pauses(chore.id), after):
+            if window.due > last:
+                break
+            if window.due <= after:
+                continue
+            left = [s for s in rules.slots(chore) if (window.period, s) not in finished]
+            if not left:
+                continue
+            kids = left if chore.who == "each" else _whose(chore.who, chore.kids, window.index)
+            handed = stored.get((window.period, SHARED))
+            if handed and handed.kid_id:
+                kids = [handed.kid_id]
+            out.append(
+                {
+                    "due": window.due.isoformat(),
+                    "chore_id": chore.id,
+                    "name": chore.name,
+                    "icon": chore.icon,
+                    "who": chore.who,
+                    "kids": list(kids),
+                    "every_day": chore.schedule.kind == "repeat"
+                    and (chore.schedule.unit, chore.schedule.every) == ("day", 1),
+                }
+            )
+    return sorted(out, key=lambda e: (str(e["due"]), str(e["name"])))
+
+
+def preview(
+    schedule: Schedule, who: str, kids: Sequence[int], today: date, count: int
+) -> list[dict[str, Any]]:
+    """Return the first dates from today, and whose they'd be."""
+    if not kids:
+        return []
+    if not schedule.dated:
+        due = max(schedule.start, today).isoformat() if schedule.kind == "after" else None
+        return [{"due": due, "kids": list(_whose(who, kids, 0))}]
+    found = (w for w in windows(schedule, Pauses(), today) if w.due >= today)
+    return [
+        {"due": w.due.isoformat(), "kids": list(_whose(who, kids, w.index))}
+        for w in islice(found, count)
+    ]
+
+
+def _whose(who: str, kids: Sequence[int], index: int) -> Sequence[int]:
+    return [kids[index % len(kids)]] if who == "turns" else kids

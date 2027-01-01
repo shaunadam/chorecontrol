@@ -1,0 +1,35 @@
+name: Core tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  core:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        # The versions of Python that current Home Assistant releases run on.
+        python: ["3.13", "3.14"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+      - run: pip install pytest pytest-xdist ruff==0.16.9 mypy tzdata
+      - name: Lint
+        run: |
+          ruff check custom_components/chorecontrol/core tests_core
+          ruff format --check custom_components/chorecontrol/core tests_core
+      - name: Types
+        # Checked from a copy, because 1.x's calendar.py would hide Python's own.
+        run: |
+          cp -r custom_components/chorecontrol/core "$RUNNER_TEMP/core"
+          cd "$RUNNER_TEMP" && mypy core --config-file "$GITHUB_WORKSPACE/pyproject.toml"
+      - name: Test
+        run: python -m pytest tests_core -n auto

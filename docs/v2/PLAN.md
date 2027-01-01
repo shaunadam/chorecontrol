@@ -125,7 +125,10 @@ The only stored states are **open, waiting, approved, skipped, missed**. Rules:
 - Work that has been submitted can never become missed.
 - A redo always gives at least until the end of the next day, for full points.
 - "No approval needed" approves immediately.
-- Only turns that are open or have been acted on are stored. Future dates are calculated, so editing a chore never leaves stale ones behind.
+- Only turns someone has acted on, or that were missed, are stored. Everything still to do is calculated from the schedule each time, so editing a chore never leaves stale ones behind and nothing depends on a midnight job.
+- A repeat closes before the next one is due, so the same chore is never on the list twice.
+- Days off (a paused chore or a family holiday) drop repeats, move one-time chores to the first day back, and don't use up the days a chore stays open.
+- Points can never go below zero. Undoing something whose points have been spent is refused until the reward is returned.
 
 ### Data
 
@@ -133,9 +136,11 @@ The only stored states are **open, waiting, approved, skipped, missed**. Rules:
 |---|---|
 | `member` | Name, colour, avatar, role (parent or kid), linked Home Assistant user, notify target |
 | `chore`, `chore_member` | Definition, schedule, who, points, how long it stays open, approval rule, bonus flag |
-| `turn` | Chore, period, opens/due/closes, state. Unique per chore + period + kid slot, so duplicates are impossible |
+| `pause` | Days off, for one chore or the whole family |
+| `turn` | Chore, period, due/closes, state, who it was for. Unique per chore + period + kid slot, so duplicates are impossible |
 | `participation` | Who did it, when, late or not, outcome, redo note, thank-you. One row per kid, for **all four** options |
 | `reward`, `redemption` | As today |
+| `action` | Who did what and when, with the rows as they were before, which is what makes undo work |
 | `ledger` | Every points change, append-only, beginning with an optional starting balance. The balance is its sum; undo adds a reversing entry |
 
 The wall is a setting on a Home Assistant login ("this login is a family screen"), not a fake person. That removes the `claim_only`, `system` and `unmapped` roles.
@@ -259,6 +264,7 @@ Each ends with something you can check. Don't start the next until it passes.
 - `schedule`, `rules`, `service`, `views`, `store`, in plain Python.
 - Tests in CI from the first commit: every bug in the review becomes a test, plus a simulation that runs a household day by day for a year across daylight saving, month ends and a leap day.
 - **Done when:** the simulation has no duplicate, missing or drifting turns; every ledger balances; running any job twice changes nothing.
+- Built: `custom_components/chorecontrol/core/`, tested in `tests_core/`.
 
 ### Phase 2: into Home Assistant (medium)
 - Setup by UI, linking people to Home Assistant users, WebSocket API, actions, entities, daily rollover, catch-up after downtime, backup hooks.
