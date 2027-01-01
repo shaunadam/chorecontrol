@@ -4,40 +4,64 @@ Based on the findings in [REVIEW.md](REVIEW.md). Work happens on a separate bran
 
 ## What 2.0 must feel like
 
-1. **A kid** opens it and knows within five seconds: what to do now, what it's worth, how many points they have.
-2. **A parent** sees every kid's to do, waiting and done on one screen, and clears approvals with one tap each, including from a phone notification.
-3. **Creating a chore** takes under 30 seconds and shows exactly which dates and which kids result, before saving.
+1. **A kid** walks up to the wall screen and knows within five seconds: what to do now, what it's worth, how many points they have. No login, no typing.
+2. **A parent** sees every kid's to do, waiting and done on their phone, and clears approvals with one tap each, including from a notification.
+3. **Creating a chore** takes under 30 seconds on a phone and shows exactly which dates and which kids result, before saving.
 4. **Home Assistant and the UI never disagree**, because they use the same code.
 
-## Decisions needed
+## How it's used
 
-Defaults are what I'd do. Only D1 and D2 block work; D1 is needed before phase 2, D2 before phase 6.
-
-| # | Question | Default |
+| Who | Where | Needs |
 |---|---|---|
-| D1 | One Home Assistant integration, or keep add-on + integration? | **One integration** (reasons below) |
-| D2 | Is 1.x in daily use, with points and history to keep? | Assume yes; build an importer |
-| D3 | Together chores: full points each, or split? | Full points each, as today; split as an option |
-| D4 | Main device for kids? | Shared tablet first, phone second |
-| D5 | Missed chores: lose points? | No, just no points earned |
+| Kids | 14" wall monitor on a Raspberry Pi, wireless mouse, one shared non-admin Home Assistant login | See and act for every kid; no parent actions |
+| Parents | Mostly phone, sometimes a laptop | Approvals, creating and editing chores, rewards, points |
 
-### D1: why one integration
+Today the web app is shown on the wall through a webpage dashboard. 1.x isn't in daily use, so there is no live data to migrate.
+
+## Decisions
+
+| # | Question | Answer |
+|---|---|---|
+| D1 | One Home Assistant integration, or add-on + integration? | **One integration.** Agreed; can still change until phase 2 |
+| D2 | Is there 1.x data to keep? | **Settled:** only current point totals, entered by hand as starting balances. No importer |
+| D3 | Together chores: full points each, or split? | Open. Default: full points each, as today; split as an option |
+| D4 | Main devices? | **Settled:** wall screen for kids, phone for parents |
+| D5 | Missed chores: lose points? | Open. Default: no, just no points earned |
+
+D3 and D5 are needed before phase 1 finishes.
+
+### D1: one integration, or add-on + integration
 
 Today there are two programs with two user lists, joined by a token, a webhook, polling and a published port. Nearly every failure in section 1 of the review lives in that gap.
 
-| | One integration (recommended) | Add-on + integration |
+| | One integration (chosen) | Add-on + integration |
 |---|---|---|
-| Who is the user? | Home Assistant already knows | Ingress headers, mapping, a second login |
-| Updates | Instant, same process | Webhook plus polling |
-| Install | One HACS install | Two installs, token, URL |
-| Attack surface | No port, no token, no admin role | All of those |
-| Exposure to Home Assistant changes | **Higher** | Lower |
-| Reuse of current code | Concepts and test cases | Some server code; the UI is rebuilt either way |
-| Runs without Home Assistant | No | Possible |
+| Who is the user? | **Home Assistant already knows** | Ingress headers, mapping, a second login |
+| Updates on the wall | **Instant, same process** | Webhook plus polling |
+| Install | **One HACS install** | Two installs, token, URL |
+| Attack surface | **No port, no token** | Both |
+| Storage | Own SQLite file | Own SQLite file: no real difference |
+| Home Assistant changes its internals | More exposed | **Less exposed** |
+| A serious bug | Could slow or disturb Home Assistant | **Contained in its own process** |
+| Installing an update | Restart Home Assistant | **Restart only the add-on** |
+| Restoring only chore data | Needs our own export | **Restore just the add-on** |
+| Runs without Home Assistant | No | **Possible** |
 
-The real cost is the breaking-change row. We contain it by keeping all rules in a plain Python core that imports nothing from Home Assistant, and by testing against the current and beta releases in CI.
+The add-on's advantages are about isolation. They are real, but each has an answer: a plain Python core that doesn't depend on Home Assistant, database work kept off Home Assistant's main loop, CI against current and beta releases, and a chore-data export. The add-on's costs have no equivalent answer, because keeping two programs in agreement is permanent work.
 
-Phase 1 is identical under both options, so it can start before you decide.
+**Switch to the add-on if** chores must work while Home Assistant is down, or people without a Home Assistant login need access.
+
+### Where the data lives
+
+Not in Home Assistant's own database. That one (the recorder) holds sensor history, is purged on a schedule and isn't meant for application data. Storing chores there would be difficult, and we don't.
+
+ChoreControl keeps its own SQLite file, `chorecontrol.db`, in the Home Assistant config folder. It uses ordinary tables and our own migrations, much as the add-on does now. What needs care:
+
+- **Backups.** Home Assistant includes config-folder files in its backups, but copying a database during a write can corrupt the copy. Home Assistant gives integrations [hooks to pause before a backup and resume after](https://contributors.home-assistant.io/core/integrations/backup/); its own recorder uses them. We do the same, flushing pending writes first.
+- **Speed.** Reads and writes run in a worker thread, never on Home Assistant's main loop. The data is tiny: thousands of rows a year.
+- **Upgrades.** The file is copied before every migration. A failed migration restores the copy and reports an error.
+- **Restores.** Restoring a Home Assistant backup also rewinds chores. An export/import of chore data alone covers the case where you want only one of them.
+- **Uninstalling.** Removing the integration leaves the file unless you choose to delete it.
 
 **Build or adopt?** [ChoreOps](https://community.home-assistant.io/t/choreops-level-up-your-household-tasks/995326) (successor to KidsChores) and [TaskMate](https://community.home-assistant.io/t/taskmate-family-chore-rewards-integration-now-in-hacs-default/1023281) are active projects in the same space. I haven't evaluated them hands-on. An hour trying one is worthwhile before phase 2, either to reassure you or to borrow ideas.
 
@@ -101,9 +125,9 @@ The only stored states are **open, waiting, approved, skipped, missed**. Rules:
 | `turn` | Chore, period, opens/due/closes, state. Unique per chore + period + kid slot, so duplicates are impossible |
 | `participation` | Who did it, when, late or not, outcome, note. One row per kid, for **all four** options |
 | `reward`, `redemption` | As today |
-| `ledger` | Every points change, append-only. The balance is its sum; undo adds a reversing entry |
+| `ledger` | Every points change, append-only, beginning with an optional starting balance. The balance is its sum; undo adds a reversing entry |
 
-A shared tablet is a *device setting* ("this login is the family tablet"), not a fake person. That removes the `claim_only`, `system` and `unmapped` roles.
+The wall is a setting on a Home Assistant login ("this login is a family screen"), not a fake person. That removes the `claim_only`, `system` and `unmapped` roles.
 
 ## Architecture
 
@@ -114,10 +138,11 @@ custom_components/chorecontrol/
 │   ├── rules.py       who may do what, when; points
 │   ├── service.py     every action (done, approve, redo, skip, undo, redeem…)
 │   ├── views.py       today board, kid view, upcoming
-│   └── store.py       SQLite + numbered migrations
+│   └── store.py       SQLite + numbered migrations, export/import
 ├── api.py           WebSocket commands for the UI
 ├── services.py      Home Assistant actions   ┐ thin: check identity,
 ├── notify.py        Actionable notifications ┘ call core.service
+├── backup.py        Pause and flush around backups
 ├── entities…        sensor, todo, calendar, event
 └── frontend/        Panel and dashboard card (TypeScript + Lit, bundled)
 ```
@@ -125,10 +150,12 @@ custom_components/chorecontrol/
 Three rules keep this from drifting again:
 
 1. Screens, actions, entities and jobs all call `core.service` and `core.views`. None decide rules themselves.
-2. The acting person comes from the signed-in Home Assistant user, never from the request. Only parents and family-tablet logins may act for someone else, and tablets can't approve.
+2. The acting person comes from the signed-in Home Assistant user, never from the request. Only parents and family-screen logins may act for someone else. Family screens can't approve, edit chores or adjust points; the server refuses, rather than just hiding the buttons.
 3. The clock is passed in, so any date or time zone can be tested.
 
-The database sits in the Home Assistant config folder, so normal backups include it.
+A parent is whoever you mark as one in ChoreControl. They don't need to be a Home Assistant administrator.
+
+**Accepted limit:** the wall can't tell which kid is holding the mouse, so one could mark a sibling's chore done. Every action records that it came from the wall, Undo is right there, and parent approval catches the rest. A per-kid PIN could be added later.
 
 ### Home Assistant surface
 
@@ -141,9 +168,33 @@ The database sits in the Home Assistant config folder, so normal backups include
 
 ## Screens
 
-Parents go from 11 tabs to 4: **Today, Chores, Rewards, Family**. Kids and tablets see Today and Rewards.
+Parents go from 11 tabs to 4: **Today, Chores, Rewards, Family**. The wall sees Today and Rewards.
 
-**Today (parent)**
+The webpage dashboard goes away. ChoreControl becomes its own page inside Home Assistant, using whichever login is already there, so there is no embedded site or second sign-in.
+
+**Wall (kids)**
+
+```
+Thursday 7 January                                          [Today] [Rewards]
+
+EMMA            120 pts      JACK             45 pts      UP FOR GRABS
+Ice cream at 150             Movie night at 50
+────────────────────────     ────────────────────────     ─────────────────────
+! Trash      5   [ Done ]    ○ Homework  10  [ Done ]     Dishwasher   5
+  overdue 1 day              ○ Feed cat   5  [ Done ]       [Emma] [Jack]
+○ Homework  10   [ Done ]                                 Clean garage 20 each
+Can do early                 Can do early                   together
+  Laundry 10 · Sat           Nothing                        [Emma] [Jack]
+✓ Make bed   ◷ Dishes        ✓ Make bed
+```
+
+- One column per kid, everything visible without opening anything. Shared chores are claimed by clicking a name.
+- **Mouse first, touch still works:** large targets, nothing that needs hover, drag, a keyboard or a right click. The pointer never has to travel far to confirm.
+- **Readable from across the room:** large text, strong contrast, colour never the only signal.
+- **Light enough for a Pi:** no blur, no heavy animation, everything served locally. Checked on the real device.
+- **Always on:** rolls over at midnight by itself, reconnects after a Home Assistant restart or Wi-Fi drop, and clearly says when it's offline.
+
+**Today (parent)**, one column on a phone, this layout on a laptop
 
 ```
 Waiting for you (2)
@@ -159,9 +210,9 @@ Emma  120 pts   3 of 5 done     Jack  45 pts   All done 🎉
 Coming up   Tomorrow 4 · Sat 2      Clean garage  20 pts  together
 ```
 
-**Kid view:** points and the next reward at the top, then *Do now*, *Can do early*, *Bonus*, *Done today*. One large Done button per chore, with Undo right after.
+Undo appears right after every action, on the wall and for parents. A kid who signs in on their own phone gets their column of the wall; it isn't a separate design in 2.0.
 
-**Create a chore**
+**Create a chore**, designed for a phone first
 
 ```
 What    [ Take out the trash        ]  🗑   Worth [ 5 ] pts
@@ -184,8 +235,8 @@ When    ( One time ) (•Repeats ) ( After done ) ( Anytime )
 Each ends with something you can check. Don't start the next until it passes.
 
 ### Phase 0: agree the experience (small)
-- Clickable prototype of Today (parent, kid, tablet) and Create a chore, using realistic data from your family.
-- **Done when:** you and at least one kid have tried it and the words make sense. D1 is decided.
+- Clickable prototype of the wall, Today (parent phone) and Create a chore, using realistic sample data. Open it on the actual wall monitor and your phone.
+- **Done when:** a kid has used it on the wall with the mouse, you've used it on your phone, and the words make sense.
 
 ### Phase 1: the core (medium)
 - `schedule`, `rules`, `service`, `views`, `store`, in plain Python.
@@ -193,31 +244,30 @@ Each ends with something you can check. Don't start the next until it passes.
 - **Done when:** the simulation has no duplicate, missing or drifting turns; every ledger balances; running any job twice changes nothing.
 
 ### Phase 2: into Home Assistant (medium)
-- Setup by UI, linking people to Home Assistant users, WebSocket API, actions, entities, daily rollover, catch-up after downtime.
+- Setup by UI, linking people to Home Assistant users, WebSocket API, actions, entities, daily rollover, catch-up after downtime, backup hooks.
 - Tests use a real in-process Home Assistant, with no mocked halves. CI covers the current and beta releases.
-- **Done when:** the whole cycle (create, done, approve, redeem) works from Developer Tools, and a kid login is refused every parent action.
+- **Done when:** the whole cycle (create, done, approve, redeem) works from Developer Tools, the wall login is refused every parent action, and a backup taken mid-use restores cleanly.
 
 ### Phase 3: daily use (large)
-- Today for parent, kid and tablet; approvals; undo. Live updates, everything bundled locally.
-- Browser tests at phone, tablet and desktop sizes, inside Home Assistant.
-- **Done when:** one real week can be run from a tablet and a phone with seeded chores.
+- The wall, Today for parents, approvals, undo. Live updates, everything bundled locally.
+- Browser tests at wall, phone and laptop sizes, inside Home Assistant.
+- **Done when:** one real week has run on the wall and a phone with seeded chores, without touching the Pi.
 
 ### Phase 4: setting things up (medium)
 - Create/edit with live preview, templates, chore list, pause, vacation, skip and reassign.
-- Rewards and Family screens, points history, calendar.
-- **Done when:** all your real chores can be entered, each in under 30 seconds.
+- Rewards and Family screens, starting balances, points history, calendar.
+- **Done when:** all your real chores can be entered from a phone, each in under 30 seconds.
 
 ### Phase 5: beyond the panel (small)
 - Notifications with buttons, dashboard card, example automations.
 - **Done when:** a parent can approve from a locked phone.
 
-### Phase 6: switch over (medium)
-- A 1.x export and a 2.0 importer with a dry-run report: people, chores, rewards, balances, history. Schedules are converted from their definitions; the duplicated instances are not carried over. Anything ambiguous is listed for you to fix.
-- Run on a copy of your real data, then side by side for two weeks.
+### Phase 6: switch over (small)
+- Enter current point totals as starting balances and point the wall at the new page.
 - Replace the README and guides, delete the 1.x code, release 2.0 through HACS.
-- **Done when:** balances match 1.x exactly and the add-on can be uninstalled.
+- **Done when:** the family has used only 2.0 for two weeks and the add-on is uninstalled.
 
-If D1 goes the other way, phase 1 is unchanged. Phase 2 becomes a rebuilt server plus a client generated from one shared API schema, tested together, and its size becomes large.
+If D1 changes, phase 1 is unchanged. Phase 2 becomes a rebuilt server plus a client generated from one shared API schema, tested together, and its size becomes large.
 
 ## Not in 2.0
 
@@ -229,5 +279,6 @@ Streaks, badges, leaderboards, photo proof, allowance payouts, shared reward poo
 |---|---|
 | Rebuild stalls like 1.x did | Small phases with a usable check at the end; phase 3 is the first point it can replace the daily view |
 | Home Assistant breaks something | Isolated core, beta testing in CI |
-| Import gets points wrong | Dry run, exact balance check, 1.x left installed until confirmed |
+| A bug affects Home Assistant itself | Database work off the main loop; errors contained and reported; rules live in the isolated core |
+| The Pi is too slow | Prototype tested on it in phase 0, before the UI is built |
 | Kids don't like it | They try the prototype in phase 0, before anything is built |
