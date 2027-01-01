@@ -13,7 +13,7 @@ from homeassistant.helpers.event import async_track_time_change
 from homeassistant.helpers.typing import ConfigType
 from homeassistant.util import dt as dt_util
 
-from . import actions, websocket
+from . import actions, panel, websocket
 from .const import CONF_KIDS, CONF_LOGIN, CONF_PARENT, CONF_SCREENS, DATABASE, DOMAIN, PLATFORMS
 from .core import SYSTEM, CoreError, Service, Store
 from .entity import device_key
@@ -26,6 +26,7 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:  # noqa:
     """Register what exists whether or not the integration is set up."""
     actions.async_setup(hass)
     websocket.async_setup(hass)
+    await panel.async_setup(hass)
     return True
 
 
@@ -61,6 +62,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ChoreControlEntry) -> bo
     entry.async_on_unload(async_track_time_change(hass, on_the_hour, minute=0, second=1))
 
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
+    await panel.async_show(hass)
     return True
 
 
@@ -95,5 +97,11 @@ async def async_unload_entry(hass: HomeAssistant, entry: ChoreControlEntry) -> b
     """Stop, and close the database."""
     if not await hass.config_entries.async_unload_platforms(entry, PLATFORMS):
         return False
+    entry.runtime_data.async_stop()
     await hass.async_add_executor_job(entry.runtime_data.store.close)
     return True
+
+
+async def async_remove_entry(hass: HomeAssistant, entry: ChoreControlEntry) -> None:  # noqa: ARG001
+    """Take the page away. The database stays."""
+    panel.async_remove(hass)

@@ -173,3 +173,41 @@ def test_a_copy_taken_during_heavy_use_opens_cleanly(fam, tmp_path):
     finally:
         stop.set()
         thread.join()
+
+
+def test_a_kid_redoing_a_shared_chore_keeps_the_others_in(fam):
+    fam.chore("Garage", who="together")
+    turn = fam.do(fam.open(1)[0], fam.emma, fam.jack)["turn"]
+    fam.app.redo(fam.parent, turn, "Sweep")
+    todo = fam.app.board(fam.as_emma)["kids"][0]["todo"][0]
+    assert todo["doers"] == [fam.emma, fam.jack]
+    fam.app.done(fam.as_emma, 1, todo["period"], todo["slot"], [fam.emma])
+    fam.app.approve(fam.parent, [turn])
+    assert fam.points(fam.emma) == fam.points(fam.jack) == 5
+
+
+def test_the_board_says_what_each_kid_can_do_with_each_reward(fam):
+    def reward(**values):
+        return fam.app.save_reward(fam.parent, needs_approval=False, **values)
+
+    near = reward(name="Near", cost=5, cooldown_days=3)
+    far = reward(name="Far", cost=50)
+    one = reward(name="One", cost=5, max_total=1)
+    fam.app.adjust(fam.parent, fam.emma, 12, "Start")
+
+    def states():
+        board = fam.app.board(fam.wall)
+        assert [r["id"] for r in board["rewards"]] == [near, one, far]  # cheapest first
+        return [[k["rewards"][r]["state"] for r in (near, far, one)] for k in board["kids"]]
+
+    assert states() == [["ready", "short", "ready"], ["short", "short", "short"]]
+    fam.app.ask(fam.as_emma, near, fam.emma)
+    fam.app.ask(fam.as_emma, one, fam.emma)
+    assert states() == [["resting", "short", "gone"], ["short", "short", "gone"]]
+
+
+def test_only_parents_see_whats_coming_up(fam):
+    fam.chore("Bed")
+    fam.chore("Trash", schedule={"kind": "once", "start": fam.today + timedelta(2)})
+    assert [e["name"] for e in fam.app.board(fam.parent)["coming_up"]] == ["Trash"]
+    assert "coming_up" not in fam.app.board(fam.wall)

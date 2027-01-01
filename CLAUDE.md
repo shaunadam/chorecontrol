@@ -34,8 +34,16 @@ only call `core.Service`.
 # Core tests (needs only pytest; add -n auto with pytest-xdist)
 python3 -m pytest tests_core
 # Integration tests: they start a real Home Assistant (Python 3.14)
-pip install homeassistant -r requirements-test.txt
+pip install homeassistant -r requirements-test.txt && pip install $(python tests/needs.py)
+playwright install chromium
 python3 -m pytest tests -n auto
+```
+The screens are TypeScript + Lit in `frontend/`, built into
+`custom_components/chorecontrol/frontend/`. The built files are committed, so build after every
+change (CI checks). `tests/test_screens.py` drives them in a browser inside Home Assistant; set
+`SCREENSHOTS=<folder>` to keep pictures.
+```bash
+cd frontend && npm ci && npm run check && npm run build
 ```
 The Home Assistant side is thin: `hub.py` runs the core and refreshes everything, and
 `actions.py` (by name), `websocket.py` (for our screens) and the entities all go through it.

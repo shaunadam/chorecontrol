@@ -5,7 +5,7 @@ Plain functions: everything they need is passed in, and they change nothing.
 
 from __future__ import annotations
 
-from datetime import date, timedelta
+from datetime import date
 from typing import TYPE_CHECKING
 
 from .errors import Conflict, Invalid, NotAllowed
@@ -201,22 +201,34 @@ def check_doers(actor: Actor, item: OpenTurn, kids: Sequence[int]) -> None:
         raise NotAllowed("It's someone else's turn.")
 
 
+def reward_state(
+    reward: Reward, kid_id: int, balance: int, asked: Sequence[Redemption], today: date
+) -> tuple[str, str]:
+    """Return whether a kid can have a reward now, and why not in words.
+
+    The first part is ready, asked, gone, resting or short.
+    """
+    counted = [r for r in asked if r.state != DECLINED]
+    own = [r for r in counted if r.member_id == kid_id]
+    if any(r.state == WAITING for r in own):
+        return "asked", "You've already asked for this."
+    if reward.max_total is not None and len(counted) >= reward.max_total:
+        return "gone", "There are none of these left."
+    if reward.max_per_kid is not None and len(own) >= reward.max_per_kid:
+        return "gone", "You've had this as many times as it allows."
+    if own and reward.cooldown_days:
+        days = (own[-1].asked_on - today).days + reward.cooldown_days
+        if days > 0:
+            return "resting", f"You can get this again in {days} day{'' if days == 1 else 's'}."
+    if balance < reward.cost:
+        return "short", f"{reward.cost - balance} more points to go."
+    return "ready", ""
+
+
 def check_ask(
     reward: Reward, kid_id: int, balance: int, asked: Sequence[Redemption], today: date
 ) -> None:
     """Refuse a reward that can't be had right now, saying why."""
-    counted = [r for r in asked if r.state != DECLINED]
-    own = [r for r in counted if r.member_id == kid_id]
-    if any(r.state == WAITING for r in own):
-        raise Conflict("You've already asked for this.")
-    if reward.max_total is not None and len(counted) >= reward.max_total:
-        raise Conflict("There are none of these left.")
-    if reward.max_per_kid is not None and len(own) >= reward.max_per_kid:
-        raise Conflict("You've had this as many times as it allows.")
-    if own and reward.cooldown_days:
-        again = own[-1].asked_on + timedelta(days=reward.cooldown_days)
-        if today < again:
-            days = (again - today).days
-            raise Conflict(f"You can get this again in {days} day{'' if days == 1 else 's'}.")
-    if balance < reward.cost:
-        raise Conflict(f"{reward.cost - balance} more points to go.")
+    state, why = reward_state(reward, kid_id, balance, asked, today)
+    if state != "ready":
+        raise Conflict(why)

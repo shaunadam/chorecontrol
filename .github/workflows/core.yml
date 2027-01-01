@@ -34,6 +34,22 @@ jobs:
       - name: Test
         run: python -m pytest tests_core -n auto
 
+  screens:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - run: npm ci
+      - run: npx prettier --print-width 100 --check src
+      - run: npm run check
+      - name: The built screens match their source
+        run: npm run build && git diff --exit-code && test -z "$(git status --porcelain)"
+
   home-assistant:
     runs-on: ubuntu-latest
     strategy:
@@ -57,5 +73,7 @@ jobs:
       - name: Types
         if: matrix.release == 'current'
         run: mypy custom_components/chorecontrol --explicit-package-bases
+      - run: pip install $(python tests/needs.py)
+      - run: playwright install --with-deps chromium
       - name: Test
         run: python -m pytest tests -n auto

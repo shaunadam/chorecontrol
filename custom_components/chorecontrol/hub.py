@@ -48,6 +48,7 @@ class Hub(DataUpdateCoordinator[Snapshot]):
         super().__init__(hass, _LOGGER, config_entry=entry, name=DOMAIN)
         self.service = service
         self.names = ByName(service)
+        self.stopped = False
         self._one_at_a_time = asyncio.Lock()
         self._watchers: list[Callable[[dict[str, Any]], None]] = []
 
@@ -87,6 +88,12 @@ class Hub(DataUpdateCoordinator[Snapshot]):
             for watcher in list(self._watchers):
                 watcher(happened)
         return result
+
+    @callback
+    def async_stop(self) -> None:
+        """Tell open screens to look for a new hub, because this one is closing."""
+        self.stopped = True
+        self.async_update_listeners()
 
     @callback
     def async_watch(self, watcher: Callable[[dict[str, Any]], None]) -> CALLBACK_TYPE:

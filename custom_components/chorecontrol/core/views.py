@@ -19,9 +19,11 @@ from .schedule import DAY, Pauses, Schedule, windows
 if TYPE_CHECKING:
     from collections.abc import Sequence
 
+    from .model import Redemption, Reward
     from .store import Store
 
-PARENTS_ONLY = ("chores_to_check", "rewards_to_ok", "slipped")
+PARENTS_ONLY = ("chores_to_check", "rewards_to_ok", "slipped", "coming_up")
+COMING_UP = 7 * DAY
 
 
 def timing(item: OpenTurn, today: date) -> str:
@@ -48,6 +50,7 @@ def _item(item: OpenTurn, today: date) -> dict[str, Any]:
         "icon": chore.icon,
         "who": chore.who,
         "kids": list(chore.kids),
+        "doers": list(item.turn.kids) if item.turn and item.redo else [],
         "points": chore.points,
         "timing": timing(item, today),
         "due": item.due.isoformat() if item.due else None,
@@ -67,6 +70,9 @@ def _stored(turn: Turn, chore: Chore) -> dict[str, Any]:
         "icon": chore.icon,
         "who": chore.who,
         "kids": list(turn.kids),
+        "could_join": [k for k in chore.kids if k not in turn.kids]
+        if chore.who == "together"
+        else [],
         "points": turn.points,
         "state": turn.state,
         "late": turn.late,
@@ -74,6 +80,14 @@ def _stored(turn: Turn, chore: Chore) -> dict[str, Any]:
         "done_at": turn.done_at,
         "thanks": turn.thanks,
     }
+
+
+def _reward_state(
+    reward: Reward, kid: int, balance: int, redeemed: Sequence[Redemption], today: date
+) -> dict[str, str]:
+    mine = [r for r in redeemed if r.reward_id == reward.id]
+    state, why = rules.reward_state(reward, kid, balance, mine, today)
+    return {"state": state, "why": why}
 
 
 def board(store: Store, today: date) -> dict[str, Any]:
@@ -89,7 +103,10 @@ def board(store: Store, today: date) -> dict[str, Any]:
     items.sort(key=lambda i: (i.due or date.max, i.chore.id))
     turns = [t for found in recent.values() for t in found]
     waiting = [t for t in turns if t.state == WAITING]
-    asked = store.redemptions("state = 'waiting'")
+    redeemed = store.redemptions()
+    asked = [r for r in redeemed if r.state == WAITING]
+    offered = [r for r in rewards.values() if not r.archived]
+    offered.sort(key=lambda r: (r.cost, r.name))
     kids = []
     for kid in members.values():
         if kid.role != "kid" or kid.archived:
@@ -122,6 +139,10 @@ def board(store: Store, today: date) -> dict[str, Any]:
                 "early": [_item(i, today) for i in needed if i not in todo],
                 "bonus": [_item(i, today) for i in own if i not in needed],
                 "done": [_stored(t, chores[t.chore_id]) for t in done],
+                "rewards": {
+                    r.id: _reward_state(r, kid.id, balances[kid.id], redeemed, today)
+                    for r in offered
+                },
                 "thanks": [
                     {"words": t.thanks, "name": chores[t.chore_id].name}
                     for t in turns
@@ -136,6 +157,11 @@ def board(store: Store, today: date) -> dict[str, Any]:
         "today": today.isoformat(),
         "holiday": store.pauses(None).off(today),
         "kids": kids,
+        "rewards": [
+            {k: getattr(r, k) for k in ("id", "name", "description", "icon", "cost")}
+            for r in offered
+        ],
+        "coming_up": [e for e in upcoming(store, today, today + COMING_UP) if not e["every_day"]],
         "up_for_grabs": [_item(i, today) for i in items if i.kid_id is None and not i.redo],
         "can_join": [
             _stored(t, chores[t.chore_id])

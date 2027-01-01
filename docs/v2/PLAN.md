@@ -273,7 +273,7 @@ Each ends with something you can check. Don't start the next until it passes.
 - Actions run by a person are limited to what that person may do. Actions run by an automation count as Home Assistant itself, with full rights.
 - **Done when:** the whole cycle (create, done, approve, redeem) works from Developer Tools, the wall login is refused every parent action, and a backup taken mid-use restores cleanly.
 
-### Phase 3: daily use (large)
+### Phase 3: daily use (large) (built, real week still to run)
 - The wall, Today for parents, approvals, undo. Live updates, everything bundled locally.
 - Browser tests at wall, phone and laptop sizes, inside Home Assistant.
 - **Done when:** one real week has run on the wall and a phone with seeded chores, without touching the Pi.

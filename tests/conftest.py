@@ -6,6 +6,7 @@ Home Assistant's internal test kit, which lags behind its releases.
 
 from __future__ import annotations
 
+import json
 import logging
 import socket
 from contextlib import contextmanager
@@ -78,6 +79,12 @@ async def hass(clock, tmp_path):
         "homeassistant": {"time_zone": str(ZONE), "name": "Home"},
         "http": {"server_host": ["127.0.0.1"], "server_port": port},
     }
+    # Home Assistant's own welcome has been seen already.
+    (tmp_path / ".storage").mkdir()
+    steps = {"done": ["user", "core_config", "analytics", "integration"]}
+    (tmp_path / ".storage/onboarding").write_text(
+        json.dumps({"version": 4, "minor_version": 1, "key": "onboarding", "data": steps})
+    )
     found = HomeAssistant(str(tmp_path))
     loader.async_setup(found)
     found.config_entries = config_entries.ConfigEntries(found, config)
@@ -85,11 +92,14 @@ async def hass(clock, tmp_path):
     await async_process_ha_core_config(found, config["homeassistant"])
     for part in ("homeassistant", "http", "auth", "websocket_api"):
         assert await async_setup_component(found, part, config), part
+    await found.data["http"].async_promote_pending()  # the port is meant
     await found.async_start()
     found.data["test_url"] = f"ws://127.0.0.1:{port}/api/websocket"
     problems: list[str] = []
     handler = logging.Handler(logging.ERROR)
-    handler.emit = lambda record: problems.append(record.getMessage())
+    handler.emit = lambda record: (
+        None if "turbojpeg" in record.getMessage() else problems.append(record.getMessage())
+    )
     logging.getLogger().addHandler(handler)
     found.data["test_problems"] = problems
     yield found

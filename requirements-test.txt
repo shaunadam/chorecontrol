@@ -1,4 +1,5 @@
 # Home Assistant itself is chosen by the workflow, or by you: pip install homeassistant
+playwright
 pytest
 pytest-asyncio
 pytest-xdist

@@ -18,6 +18,7 @@ from .const import DOMAIN
 from .core import CoreError, NotAllowed
 from .core.views import for_actor
 from .hub import Hub
+from .panel import screens_version
 
 ID = vol.All(int, vol.Range(min=1))
 IDS = [ID]
@@ -156,7 +157,9 @@ def ws_subscribe(
         connection.send_event(
             msg["id"],
             {
-                "online": hub.last_update_success,
+                "online": hub.last_update_success and not hub.stopped,
+                "stopped": hub.stopped,
+                "screens": screens_version(hass),
                 "me": {"role": actor.role, "member_id": actor.member_id} if actor else None,
                 "board": for_actor(hub.data.board, actor) if actor else None,
             },

@@ -177,6 +177,9 @@ class Service:
             if item is None:
                 turn_id = self._join(action, chore, period, slot, kids)
                 return {"action": action.id, "turn": turn_id, "state": WAITING}
+            if item.redo and item.turn and actor.role == "kid" and chore.who == "together":
+                # They can only speak for themselves, but those who helped keep their share.
+                kids = sorted({*kids, *item.turn.kids})
             rules.check_doers(actor, item, kids)
             state = WAITING if chore.needs_approval and not actor.parent else APPROVED
             late = item.due is not None and self.today > item.due
