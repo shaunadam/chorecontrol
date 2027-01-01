@@ -1,4 +1,4 @@
-name: Core tests
+name: Tests
 
 on:
   push:
@@ -24,12 +24,38 @@ jobs:
       - run: pip install pytest pytest-xdist ruff==0.16.9 mypy tzdata
       - name: Lint
         run: |
-          ruff check custom_components/chorecontrol/core tests_core
-          ruff format --check custom_components/chorecontrol/core tests_core
+          ruff check custom_components tests tests_core
+          ruff format --check custom_components tests tests_core
       - name: Types
-        # Checked from a copy, because 1.x's calendar.py would hide Python's own.
+        # Checked from a copy, because calendar.py beside it would hide Python's own.
         run: |
           cp -r custom_components/chorecontrol/core "$RUNNER_TEMP/core"
           cd "$RUNNER_TEMP" && mypy core --config-file "$GITHUB_WORKSPACE/pyproject.toml"
       - name: Test
         run: python -m pytest tests_core -n auto
+
+  home-assistant:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - release: oldest
+            version: "==2026.10.*"
+          - release: current
+            version: ""
+          - release: beta
+            version: ">=2026.10.0b0" # naming a beta lets pip choose one
+    name: home-assistant (${{ matrix.release }})
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.14"
+      - run: pip install "homeassistant${{ matrix.version }}" -r requirements-test.txt mypy
+      - run: python -c "import homeassistant.const as c; print(c.__version__)"
+      - name: Types
+        if: matrix.release == 'current'
+        run: mypy custom_components/chorecontrol --explicit-package-bases
+      - name: Test
+        run: python -m pytest tests -n auto

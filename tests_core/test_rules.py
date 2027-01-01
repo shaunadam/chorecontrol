@@ -117,6 +117,7 @@ PARENT_ONLY = [
     lambda f, a, _: f.app.end_holiday(a, 1),
     lambda f, a, _: f.app.export(a),
     lambda f, a, _: f.app.load(a, {}),
+    lambda f, a, _: f.app.household(a),
 ]
 
 
@@ -133,6 +134,11 @@ def test_kids_and_the_wall_are_refused_everything_parents_do(fam, act):
 def test_every_parent_action_is_in_that_list():
     """A new action must be added above, or deliberately listed as open to kids."""
     kids_can = {
+        "undo_done",
+        "rewards",
+        "calendar",
+        "logins",
+        "describe",
         "done",
         "ask",
         "set_goal",

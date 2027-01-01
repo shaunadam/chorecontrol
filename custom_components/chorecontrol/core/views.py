@@ -6,12 +6,14 @@ Timing comes back as a code, and each screen chooses its own words: a parent see
 
 from __future__ import annotations
 
+import json
+from dataclasses import asdict
 from datetime import date
 from itertools import islice
 from typing import TYPE_CHECKING, Any
 
 from . import rules
-from .model import APPROVED, MISSED, OPEN, SHARED, WAITING, Chore, OpenTurn, Turn
+from .model import APPROVED, MISSED, OPEN, SHARED, WAITING, Actor, Chore, OpenTurn, Turn
 from .schedule import DAY, Pauses, Schedule, windows
 
 if TYPE_CHECKING:
@@ -219,3 +221,64 @@ def preview(
 
 def _whose(who: str, kids: Sequence[int], index: int) -> Sequence[int]:
     return [kids[index % len(kids)]] if who == "turns" else kids
+
+
+def for_actor(board: dict[str, Any], actor: Actor) -> dict[str, Any]:
+    """Return the board as this person may see it."""
+    return board if actor.parent else {k: v for k, v in board.items() if k not in PARENTS_ONLY}
+
+
+def household(store: Store) -> dict[str, Any]:
+    """Return every definition, for the setup screens."""
+    balances = store.balances()
+    chores = []
+    for chore in store.chores().values():
+        row = asdict(chore)
+        row["schedule"] = chore.schedule.to_dict()
+        row["since"] = chore.since.isoformat()
+        row["paused"] = bool(
+            store.one("SELECT 1 FROM pause WHERE chore_id = ? AND last_day IS NULL", (chore.id,))
+        )
+        chores.append(row)
+    return {
+        "members": [{**asdict(m), "points": balances[m.id]} for m in store.members().values()],
+        "chores": chores,
+        "rewards": [asdict(r) for r in store.rewards().values()],
+        "holidays": [
+            {"id": r["id"], "first": r["first_day"], "last": r["last_day"]}
+            for r in store.rows("SELECT * FROM pause WHERE chore_id IS NULL ORDER BY first_day")
+        ],
+        "screens": store.setting("screens") or [],
+    }
+
+
+def describe(store: Store, action_id: int) -> dict[str, Any] | None:
+    """Say who did what to which chores or rewards, in names rather than numbers."""
+    found = store.rows("SELECT * FROM action WHERE id = ?", (action_id,))
+    if not found:
+        return None
+    action = subject = found[0]
+    if action["kind"] == "undo":  # describe what was undone
+        undone = store.rows("SELECT * FROM action WHERE undone_by = ?", (action_id,))
+        subject = undone[0] if undone else action
+    members, chores, rewards = store.members(), store.chores(), store.rewards()
+    items = []
+    for change in json.loads(subject["changes"]):
+        row = store.raw(change["table"], change["id"]) or change["before"]
+        if row is None:  # created by the action, and gone now that it's undone
+            continue
+        if change["table"] == "turn":
+            kids = row["kids"] or ([row["kid_id"]] if row["kid_id"] else [])
+            name, points = chores[row["chore_id"]].name, row["points"]
+        else:
+            kids, points = [row["member_id"]], row["cost"]
+            name = rewards[row["reward_id"]].name
+        names = [members[k].name for k in kids]
+        items.append({"name": name, "kids": names, "points": points, "note": row.get("note")})
+    for entry in store.rows(
+        "SELECT * FROM ledger WHERE action_id = ? AND kind = 'adjust'", (subject["id"],)
+    ):
+        kid = members[entry["member_id"]].name
+        items.append({"name": entry["note"], "kids": [kid], "points": entry["delta"], "note": None})
+    by = members[action["member_id"]].name if action["member_id"] else None
+    return {"kind": action["kind"], "by": by, "role": action["role"], "items": items}

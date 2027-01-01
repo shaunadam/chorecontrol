@@ -68,7 +68,7 @@ Issues = "https://github.com/shaunadam/chorecontrol/issues"
 [tool.ruff]
 # Line length to match Black
 line-length = 100
-target-version = "py311"
+target-version = "py313"
 
 # Exclude common directories
 exclude = [
@@ -121,6 +121,8 @@ ignore = [
 "custom_components/**/*.py" = [
     "TC001",   # Application imports in type-checking block
     "TC002",   # Third-party imports in type-checking block
+    "TC003",   # Standard library imports in type-checking block
+    "RUF012",  # Home Assistant sets entity attributes on the class
 ]
 
 [tool.ruff.lint.isort]
@@ -159,7 +161,7 @@ exclude = '''
 
 # mypy - Static type checking
 [tool.mypy]
-python_version = "3.11"
+python_version = "3.13"
 warn_return_any = true
 warn_unused_configs = true
 disallow_untyped_defs = false  # Start lenient, tighten over time
@@ -175,6 +177,11 @@ no_implicit_optional = true
 ignore_missing_imports = true
 
 # Per-module options
+# Home Assistant swaps its own validator in for this one, so the two's types don't match
+[[tool.mypy.overrides]]
+module = "voluptuous"
+follow_imports = "skip"
+
 [[tool.mypy.overrides]]
 module = "tests.*"
 ignore_errors = false

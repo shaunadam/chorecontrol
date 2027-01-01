@@ -1,0 +1,427 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Your family",
+        "description": "You can add more people, and change any of this, later.",
+        "data": {
+          "parent": "Your name",
+          "login": "Your Home Assistant login",
+          "kids": "Kids",
+          "screens": "Shared screens"
+        },
+        "data_description": {
+          "login": "Whoever signs in with this can approve chores and change everything.",
+          "kids": "One name each.",
+          "screens": "Logins used by a wall tablet or monitor that the kids share. They can mark any kid's chores done, but can't do anything a parent does."
+        }
+      },
+      "existing": {
+        "title": "Welcome back",
+        "description": "There's already a ChoreControl database here. Your family, chores and points will be as you left them."
+      }
+    },
+    "error": {
+      "name_needed": "Enter your name.",
+      "kid_needed": "Add at least one kid.",
+      "parent_screen": "A shared screen can't use your own login, or anyone at it could do what you can."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Family",
+        "menu_options": {
+          "add_kid": "Add a kid",
+          "add_parent": "Add a parent",
+          "person": "Change or remove someone",
+          "screens": "Shared screens"
+        }
+      },
+      "add_kid": {
+        "title": "Add a kid",
+        "data": {
+          "name": "Name",
+          "ha_user_id": "Home Assistant login",
+          "points": "Starting points"
+        },
+        "data_description": {
+          "ha_user_id": "Only needed if they sign in themselves."
+        }
+      },
+      "add_parent": {
+        "title": "Add a parent",
+        "data": {
+          "name": "Name",
+          "ha_user_id": "Home Assistant login"
+        }
+      },
+      "person": {
+        "title": "Change or remove someone",
+        "data": {
+          "person": "Who"
+        }
+      },
+      "edit": {
+        "title": "Change or remove someone",
+        "data": {
+          "name": "Name",
+          "ha_user_id": "Home Assistant login",
+          "remove": "Remove from the family"
+        },
+        "data_description": {
+          "remove": "Their history is kept."
+        }
+      },
+      "screens": {
+        "title": "Shared screens",
+        "description": "Logins used by a wall tablet or monitor that the kids share.",
+        "data": {
+          "screens": "Logins"
+        }
+      }
+    },
+    "error": {
+      "refused": "{problem}"
+    },
+    "abort": {
+      "not_running": "ChoreControl isn't running, so its family can't be changed."
+    }
+  },
+  "entity": {
+    "binary_sensor": {
+      "all_done": {
+        "name": "All done"
+      }
+    },
+    "calendar": {
+      "chores": {
+        "name": "Calendar"
+      }
+    },
+    "event": {
+      "activity": {
+        "name": "Activity",
+        "state_attributes": {
+          "event_type": {
+            "state": {
+              "done": "Done",
+              "approved": "Approved",
+              "sent_back": "Sent back",
+              "skipped": "Skipped",
+              "thanked": "Thanked",
+              "handed_over": "Handed over",
+              "reward_asked": "Reward asked for",
+              "reward_approved": "Reward approved",
+              "reward_declined": "Reward declined",
+              "points_adjusted": "Points adjusted",
+              "undone": "Undone"
+            }
+          }
+        }
+      }
+    },
+    "sensor": {
+      "points": {
+        "name": "Points",
+        "unit_of_measurement": "points"
+      },
+      "due_today": {
+        "name": "Due today",
+        "unit_of_measurement": "chores"
+      },
+      "overdue": {
+        "name": "Overdue",
+        "unit_of_measurement": "chores"
+      },
+      "waiting": {
+        "name": "Waiting for approval",
+        "unit_of_measurement": "chores"
+      },
+      "chores_to_check": {
+        "name": "Chores to check",
+        "unit_of_measurement": "chores"
+      },
+      "rewards_to_ok": {
+        "name": "Rewards to OK",
+        "unit_of_measurement": "rewards"
+      },
+      "up_for_grabs": {
+        "name": "Up for grabs",
+        "unit_of_measurement": "chores"
+      }
+    },
+    "todo": {
+      "chores": {
+        "name": "Chores"
+      },
+      "up_for_grabs": {
+        "name": "Up for grabs"
+      }
+    }
+  },
+  "selector": {
+    "who": {
+      "options": {
+        "each": "Each kid",
+        "anyone": "Anyone",
+        "turns": "Take turns",
+        "together": "Together"
+      }
+    },
+    "when": {
+      "options": {
+        "once": "One time",
+        "repeat": "Repeats",
+        "after": "After it's done",
+        "anytime": "Anytime"
+      }
+    },
+    "unit": {
+      "options": {
+        "day": "Days",
+        "week": "Weeks",
+        "month": "Months"
+      }
+    },
+    "weekday": {
+      "options": {
+        "mon": "Monday",
+        "tue": "Tuesday",
+        "wed": "Wednesday",
+        "thu": "Thursday",
+        "fri": "Friday",
+        "sat": "Saturday",
+        "sun": "Sunday"
+      }
+    }
+  },
+  "services": {
+    "done": {
+      "name": "Mark done",
+      "description": "Says a chore is done.",
+      "fields": {
+        "chore": {
+          "name": "Chore",
+          "description": "The chore's name."
+        },
+        "kids": {
+          "name": "Kids",
+          "description": "Who did it. Can be left out by a kid using their own login."
+        }
+      }
+    },
+    "skip": {
+      "name": "Skip",
+      "description": "Lets someone off a chore this time. Nobody gains or loses points.",
+      "fields": {
+        "chore": {
+          "name": "Chore",
+          "description": "The chore's name."
+        },
+        "kid": {
+          "name": "Kid",
+          "description": "Whose. Can be left out if there's only one it could be."
+        }
+      }
+    },
+    "approve": {
+      "name": "Approve chores",
+      "description": "Approves what's waiting. Leave everything out to approve it all.",
+      "fields": {
+        "chore": {
+          "name": "Chore",
+          "description": "Only this chore."
+        },
+        "kid": {
+          "name": "Kid",
+          "description": "Only this kid's."
+        },
+        "thanks": {
+          "name": "Thank-you",
+          "description": "Shows on the wall."
+        }
+      }
+    },
+    "redo": {
+      "name": "Send back",
+      "description": "Asks for another try, still worth full points.",
+      "fields": {
+        "chore": {
+          "name": "Chore",
+          "description": "The chore's name."
+        },
+        "kid": {
+          "name": "Kid",
+          "description": "Whose. Can be left out if there's only one it could be."
+        },
+        "note": {
+          "name": "Note",
+          "description": "What still needs doing."
+        }
+      }
+    },
+    "redeem": {
+      "name": "Ask for a reward",
+      "description": "Sets the points aside until a parent approves.",
+      "fields": {
+        "reward": {
+          "name": "Reward",
+          "description": "The reward's name."
+        },
+        "kid": {
+          "name": "Kid",
+          "description": "Who it's for. Can be left out by a kid using their own login."
+        }
+      }
+    },
+    "approve_reward": {
+      "name": "Approve rewards",
+      "description": "Approves rewards that are waiting. Leave everything out to approve them all.",
+      "fields": {
+        "reward": {
+          "name": "Reward",
+          "description": "Only this reward."
+        },
+        "kid": {
+          "name": "Kid",
+          "description": "Only this kid's."
+        }
+      }
+    },
+    "decline_reward": {
+      "name": "Not now",
+      "description": "Turns down a reward and gives the points back.",
+      "fields": {
+        "reward": {
+          "name": "Reward",
+          "description": "The reward's name."
+        },
+        "kid": {
+          "name": "Kid",
+          "description": "Whose. Can be left out if there's only one it could be."
+        }
+      }
+    },
+    "adjust_points": {
+      "name": "Adjust points",
+      "description": "Gives extra points, or corrects a mistake.",
+      "fields": {
+        "kid": {
+          "name": "Kid",
+          "description": "Who it's for."
+        },
+        "points": {
+          "name": "Points",
+          "description": "How many. Use a minus sign to correct a mistake."
+        },
+        "reason": {
+          "name": "Reason",
+          "description": "Kept in the history."
+        }
+      }
+    },
+    "undo": {
+      "name": "Undo",
+      "description": "Puts things back as they were, points included.",
+      "fields": {
+        "action_id": {
+          "name": "Action number",
+          "description": "From an earlier action's response. Leave out to undo the last thing you did."
+        }
+      }
+    },
+    "create_chore": {
+      "name": "Create a chore",
+      "description": "Adds a chore.",
+      "fields": {
+        "name": {
+          "name": "Name",
+          "description": "What to do."
+        },
+        "points": {
+          "name": "Points",
+          "description": "What it's worth."
+        },
+        "who": {
+          "name": "Who",
+          "description": "How it's shared."
+        },
+        "kids": {
+          "name": "Kids",
+          "description": "Leave out for all of them."
+        },
+        "when": {
+          "name": "When",
+          "description": "How its dates work."
+        },
+        "start": {
+          "name": "Start",
+          "description": "The first day. Leave out for today."
+        },
+        "until": {
+          "name": "Until",
+          "description": "The last day it can fall on."
+        },
+        "every": {
+          "name": "Every",
+          "description": "For repeats: how many days, weeks or months."
+        },
+        "unit": {
+          "name": "Unit",
+          "description": "For repeats. Can be left out if you give weekdays or a day of the month."
+        },
+        "weekdays": {
+          "name": "Weekdays",
+          "description": "For weekly repeats."
+        },
+        "month_day": {
+          "name": "Day of the month",
+          "description": "For monthly repeats. Use -1 for the last day."
+        },
+        "gap": {
+          "name": "Days between",
+          "description": "For \"After it's done\": days until it's due again. For \"Anytime\": days until it's available again, or leave out for just once."
+        },
+        "early": {
+          "name": "Days early",
+          "description": "How many days before it can be done."
+        },
+        "late": {
+          "name": "Days it stays open",
+          "description": "How many days after it can still be done, for full points."
+        },
+        "needs_approval": {
+          "name": "A parent checks it",
+          "description": "If not, points are given straight away."
+        },
+        "bonus": {
+          "name": "Bonus",
+          "description": "Optional, and never overdue."
+        }
+      }
+    },
+    "create_reward": {
+      "name": "Create a reward",
+      "description": "Adds a reward.",
+      "fields": {
+        "name": {
+          "name": "Name",
+          "description": "What it is."
+        },
+        "cost": {
+          "name": "Cost",
+          "description": "In points."
+        },
+        "cooldown_days": {
+          "name": "Days between",
+          "description": "How long before the same kid can have it again."
+        },
+        "needs_approval": {
+          "name": "A parent approves it",
+          "description": "If not, it's given straight away."
+        }
+      }
+    }
+  }
+}

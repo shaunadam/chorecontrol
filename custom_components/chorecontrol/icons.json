@@ -1,0 +1,33 @@
+{
+  "entity": {
+    "binary_sensor": { "all_done": { "default": "mdi:star-circle-outline", "state": { "on": "mdi:star-circle" } } },
+    "calendar": { "chores": { "default": "mdi:calendar-check" } },
+    "event": { "activity": { "default": "mdi:bell-ring-outline" } },
+    "sensor": {
+      "points": { "default": "mdi:star" },
+      "due_today": { "default": "mdi:calendar-today" },
+      "overdue": { "default": "mdi:calendar-clock" },
+      "waiting": { "default": "mdi:account-clock" },
+      "chores_to_check": { "default": "mdi:check-circle-outline" },
+      "rewards_to_ok": { "default": "mdi:gift-outline" },
+      "up_for_grabs": { "default": "mdi:hand-front-right-outline" }
+    },
+    "todo": {
+      "chores": { "default": "mdi:clipboard-check-outline" },
+      "up_for_grabs": { "default": "mdi:hand-front-right-outline" }
+    }
+  },
+  "services": {
+    "done": { "service": "mdi:check" },
+    "skip": { "service": "mdi:debug-step-over" },
+    "approve": { "service": "mdi:check-all" },
+    "redo": { "service": "mdi:refresh" },
+    "redeem": { "service": "mdi:gift" },
+    "approve_reward": { "service": "mdi:gift-open" },
+    "decline_reward": { "service": "mdi:gift-off" },
+    "adjust_points": { "service": "mdi:plus-minus" },
+    "undo": { "service": "mdi:undo" },
+    "create_chore": { "service": "mdi:playlist-plus" },
+    "create_reward": { "service": "mdi:gift-outline" }
+  }
+}

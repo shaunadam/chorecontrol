@@ -198,10 +198,22 @@ class Store:
         with self._lock:
             self._db.close()
 
-    def checkpoint(self) -> None:
-        """Move everything into the main file, ready to be copied by a backup."""
+    def freeze(self) -> None:
+        """Get ready for the file to be copied by a backup, without stopping anyone.
+
+        Everything so far moves into the main file, which then stays untouched: new
+        changes go to the `-wal` file beside it. Whatever moment each file is copied
+        at, the pair opens cleanly, because SQLite ignores a half-written tail.
+        """
         with self._lock:
+            self._db.execute("PRAGMA wal_autocheckpoint = 0")
             self._db.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+
+    def thaw(self) -> None:
+        """Go back to normal after a backup."""
+        with self._lock:
+            self._db.execute("PRAGMA wal_autocheckpoint = 1000")
+            self._db.execute("PRAGMA wal_checkpoint(PASSIVE)")
 
     @contextmanager
     def reading(self) -> Iterator[None]:

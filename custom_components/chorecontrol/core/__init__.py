@@ -6,6 +6,7 @@ jobs call `Service`; none of them decide rules themselves.
 
 from .errors import Conflict, CoreError, Invalid, NotAllowed, NotFound
 from .model import SYSTEM, Actor
+from .names import ByName
 from .schedule import Schedule
 from .service import Service
 from .store import Store
@@ -13,6 +14,7 @@ from .store import Store
 __all__ = [
     "SYSTEM",
     "Actor",
+    "ByName",
     "Conflict",
     "CoreError",
     "Invalid",

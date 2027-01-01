@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import json
 from contextlib import contextmanager
-from dataclasses import replace
+from dataclasses import asdict, replace
 from datetime import UTC, date, datetime, timedelta
 from typing import TYPE_CHECKING, Any
 
@@ -381,9 +381,36 @@ class Service:
 
     # Undo
 
-    def undo(self, actor: Actor, action_id: int) -> dict[str, Any]:
-        """Put things back as they were before an action, points included."""
+    def _latest(self, actor: Actor) -> int:
+        """Return the last thing this actor did that can still be undone."""
+        found = self.store.one(
+            """SELECT MAX(id) FROM action WHERE role = ? AND member_id IS ? AND undone_by IS NULL
+            AND (changes != '[]' OR kind = 'adjust') AND kind != 'undo'""",
+            (actor.role, actor.member_id),
+        )
+        if found is None:
+            raise NotFound("There's nothing to undo.")
+        return int(found)
+
+    def undo_done(self, actor: Actor, turn_id: int) -> dict[str, Any]:
+        """Say a chore isn't done after all."""
+        with self.store.writing():
+            for row in self.store.rows(
+                "SELECT id, changes FROM action WHERE kind = 'done' AND undone_by IS NULL"
+                " ORDER BY id DESC LIMIT 500"
+            ):
+                if any(c["table"] == "turn" and c["id"] == turn_id for c in json.loads(row[1])):
+                    return self.undo(actor, row[0])
+            raise NotFound("There's nothing to undo.")
+
+    def undo(self, actor: Actor, action_id: int | None = None) -> dict[str, Any]:
+        """Put things back as they were before an action, points included.
+
+        Without a number, it's the last thing this person did.
+        """
         with self._act(actor, "undo") as action:
+            if action_id is None:
+                action_id = self._latest(actor)
             found = self.store.rows("SELECT * FROM action WHERE id = ?", (action_id,))
             old = found[0] if found else None
             if old is None or old["kind"] in ("undo", "start"):
@@ -468,12 +495,10 @@ class Service:
 
     def actor_for(self, ha_user_id: str | None) -> Actor:
         """Return who a signed-in Home Assistant user is here."""
-        if ha_user_id and ha_user_id in (self.store.setting("screens") or []):
-            return Actor("screen")
-        for member in self.store.members().values():
-            if ha_user_id and member.ha_user_id == ha_user_id and not member.archived:
-                return Actor(member.role, member.id)
-        raise NotAllowed("This login isn't linked to anyone in ChoreControl.")
+        actor = self.logins().get(ha_user_id) if ha_user_id else None
+        if actor is None:
+            raise NotAllowed("This login isn't linked to anyone in ChoreControl.")
+        return actor
 
     def set_screens(self, actor: Actor, ha_user_ids: Sequence[str]) -> None:
         """Choose which logins are shared family screens."""
@@ -728,15 +753,41 @@ class Service:
         self.rollover()
         with self.store.reading():
             board = views.board(self.store, self.today)
-        if not actor.parent:
-            for name in views.PARENTS_ONLY:
-                del board[name]
-        return board
+        return views.for_actor(board, actor)
 
     def upcoming(self, days: int = 7) -> list[dict[str, Any]]:
         """Return what's coming, one entry per chore and date, starting tomorrow."""
+        return self.calendar(self.today + DAY, self.today + timedelta(days=days))
+
+    def calendar(self, first: date, last: date) -> list[dict[str, Any]]:
+        """Return what's due between two days and not done yet. Nothing before today."""
         with self.store.reading():
-            return views.upcoming(self.store, self.today, self.today + timedelta(days=days))
+            return views.upcoming(self.store, max(first, self.today) - DAY, last)
+
+    def rewards(self) -> list[dict[str, Any]]:
+        """Return the rewards on offer."""
+        return [asdict(r) for r in self.store.rewards().values() if not r.archived]
+
+    def household(self, actor: Actor) -> dict[str, Any]:
+        """Return everything a parent can change, archived things included."""
+        rules.need_parent(actor)
+        with self.store.reading():
+            return views.household(self.store)
+
+    def logins(self) -> dict[str, Actor]:
+        """Return who each linked Home Assistant user is."""
+        with self.store.reading():
+            found = {
+                m.ha_user_id: Actor(m.role, m.id)
+                for m in self.store.members().values()
+                if m.ha_user_id and not m.archived
+            }
+            return found | {login: Actor("screen") for login in self.store.setting("screens") or []}
+
+    def describe(self, action_id: int) -> dict[str, Any] | None:
+        """Return an action in words that events and notifications can use."""
+        with self.store.reading():
+            return views.describe(self.store, action_id)
 
     def preview(
         self, schedule: Schedule | dict[str, Any], who: str, kids: Sequence[int], count: int = 6

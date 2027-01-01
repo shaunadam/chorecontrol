@@ -1,301 +1,100 @@
-"""Tests for ChoreControl config flow."""
+"""Setting up, and changing who's in the family."""
+
 from __future__ import annotations
 
-from unittest.mock import AsyncMock, MagicMock, patch
-
-import aiohttp
 import pytest
-
-from custom_components.chorecontrol.config_flow import (
-    CannotConnect,
-    ConfigFlow,
-    validate_input,
-)
-from custom_components.chorecontrol.const import (
-    CONF_ADDON_URL,
-    CONF_SCAN_INTERVAL,
-    DEFAULT_ADDON_URL,
-    DEFAULT_SCAN_INTERVAL,
-    DOMAIN,
-)
-
-
-class AsyncContextManagerMock:
-    """Helper class to mock async context managers."""
-
-    def __init__(self, return_value):
-        self.return_value = return_value
-
-    async def __aenter__(self):
-        return self.return_value
-
-    async def __aexit__(self, *args):
-        pass
-
-
-class TestValidateInput:
-    """Tests for validate_input function."""
-
-    @pytest.fixture
-    def mock_hass(self):
-        """Create a mock Home Assistant instance."""
-        return MagicMock()
-
-    @pytest.mark.asyncio
-    async def test_validate_input_success(self, mock_hass):
-        """Test successful validation."""
-        with patch("aiohttp.ClientSession") as mock_session_class:
-            mock_response = MagicMock()
-            mock_response.status = 200
-
-            mock_session = MagicMock()
-            mock_session.get.return_value = AsyncContextManagerMock(mock_response)
-            mock_session.__aenter__ = AsyncMock(return_value=mock_session)
-            mock_session.__aexit__ = AsyncMock(return_value=None)
-            mock_session_class.return_value = mock_session
-
-            data = {
-                CONF_ADDON_URL: "http://localhost:8099",
-                CONF_SCAN_INTERVAL: 30,
-            }
-
-            result = await validate_input(mock_hass, data)
-
-            assert result["title"] == "ChoreControl"
-            assert result[CONF_ADDON_URL] == "http://localhost:8099"
-
-    @pytest.mark.asyncio
-    async def test_validate_input_strips_trailing_slash(self, mock_hass):
-        """Test that trailing slash is stripped from URL."""
-        with patch("aiohttp.ClientSession") as mock_session_class:
-            mock_response = MagicMock()
-            mock_response.status = 200
-
-            mock_session = MagicMock()
-            mock_session.get.return_value = AsyncContextManagerMock(mock_response)
-            mock_session.__aenter__ = AsyncMock(return_value=mock_session)
-            mock_session.__aexit__ = AsyncMock(return_value=None)
-            mock_session_class.return_value = mock_session
-
-            data = {
-                CONF_ADDON_URL: "http://localhost:8099/",
-                CONF_SCAN_INTERVAL: 30,
-            }
-
-            result = await validate_input(mock_hass, data)
-
-            assert result[CONF_ADDON_URL] == "http://localhost:8099"
-
-    @pytest.mark.asyncio
-    async def test_validate_input_connection_error(self, mock_hass):
-        """Test validation fails on connection error."""
-        with patch("aiohttp.ClientSession") as mock_session_class:
-            mock_session = MagicMock()
-            mock_session.get.side_effect = aiohttp.ClientError("Connection refused")
-            mock_session.__aenter__ = AsyncMock(return_value=mock_session)
-            mock_session.__aexit__ = AsyncMock(return_value=None)
-            mock_session_class.return_value = mock_session
-
-            data = {
-                CONF_ADDON_URL: "http://localhost:8099",
-                CONF_SCAN_INTERVAL: 30,
-            }
-
-            with pytest.raises(CannotConnect) as exc_info:
-                await validate_input(mock_hass, data)
-
-            assert "Cannot connect" in str(exc_info.value)
-
-    @pytest.mark.asyncio
-    async def test_validate_input_non_200_status(self, mock_hass):
-        """Test validation fails on non-200 status."""
-        with patch("aiohttp.ClientSession") as mock_session_class:
-            mock_response = MagicMock()
-            mock_response.status = 500
-
-            mock_session = MagicMock()
-            mock_session.get.return_value = AsyncContextManagerMock(mock_response)
-            mock_session.__aenter__ = AsyncMock(return_value=mock_session)
-            mock_session.__aexit__ = AsyncMock(return_value=None)
-            mock_session_class.return_value = mock_session
-
-            data = {
-                CONF_ADDON_URL: "http://localhost:8099",
-                CONF_SCAN_INTERVAL: 30,
-            }
-
-            with pytest.raises(CannotConnect) as exc_info:
-                await validate_input(mock_hass, data)
-
-            assert "status 500" in str(exc_info.value)
-
-    @pytest.mark.asyncio
-    async def test_validate_input_unexpected_error(self, mock_hass):
-        """Test validation fails on unexpected error."""
-        with patch("aiohttp.ClientSession") as mock_session_class:
-            mock_session = MagicMock()
-            mock_session.get.side_effect = RuntimeError("Unexpected error")
-            mock_session.__aenter__ = AsyncMock(return_value=mock_session)
-            mock_session.__aexit__ = AsyncMock(return_value=None)
-            mock_session_class.return_value = mock_session
-
-            data = {
-                CONF_ADDON_URL: "http://localhost:8099",
-                CONF_SCAN_INTERVAL: 30,
-            }
-
-            with pytest.raises(CannotConnect) as exc_info:
-                await validate_input(mock_hass, data)
-
-            assert "Unexpected error" in str(exc_info.value)
-
-
-class TestConfigFlow:
-    """Tests for ConfigFlow class."""
-
-    @pytest.fixture
-    def config_flow(self):
-        """Create a ConfigFlow instance."""
-        flow = ConfigFlow()
-        flow.hass = MagicMock()
-        return flow
-
-    @pytest.mark.asyncio
-    async def test_async_step_user_shows_form(self, config_flow):
-        """Test that user step shows form when no input."""
-        result = await config_flow.async_step_user()
-
-        assert result["type"] == "form"
-        assert result["step_id"] == "user"
-        assert "data_schema" in result
-
-    @pytest.mark.asyncio
-    async def test_async_step_user_creates_entry_on_success(self, config_flow):
-        """Test that user step creates entry on successful validation."""
-        with patch(
-            "custom_components.chorecontrol.config_flow.validate_input"
-        ) as mock_validate:
-            mock_validate.return_value = {
-                "title": "ChoreControl",
-                CONF_ADDON_URL: "http://localhost:8099",
-            }
-
-            user_input = {
-                CONF_ADDON_URL: "http://localhost:8099",
-                CONF_SCAN_INTERVAL: 30,
-            }
-
-            result = await config_flow.async_step_user(user_input)
-
-            assert result["type"] == "create_entry"
-            assert result["title"] == "ChoreControl"
-            assert result["data"] == user_input
-
-    @pytest.mark.asyncio
-    async def test_async_step_user_shows_error_on_cannot_connect(self, config_flow):
-        """Test that user step shows error on connection failure."""
-        with patch(
-            "custom_components.chorecontrol.config_flow.validate_input"
-        ) as mock_validate:
-            mock_validate.side_effect = CannotConnect("Connection refused")
-
-            user_input = {
-                CONF_ADDON_URL: "http://localhost:8099",
-                CONF_SCAN_INTERVAL: 30,
-            }
-
-            result = await config_flow.async_step_user(user_input)
-
-            assert result["type"] == "form"
-            assert result["errors"]["base"] == "cannot_connect"
-
-    @pytest.mark.asyncio
-    async def test_async_step_user_shows_error_on_unknown_exception(self, config_flow):
-        """Test that user step shows error on unknown exception."""
-        with patch(
-            "custom_components.chorecontrol.config_flow.validate_input"
-        ) as mock_validate:
-            mock_validate.side_effect = RuntimeError("Unknown error")
-
-            user_input = {
-                CONF_ADDON_URL: "http://localhost:8099",
-                CONF_SCAN_INTERVAL: 30,
-            }
-
-            result = await config_flow.async_step_user(user_input)
-
-            assert result["type"] == "form"
-            assert result["errors"]["base"] == "unknown"
-
-    def test_config_flow_version(self, config_flow):
-        """Test config flow version."""
-        assert config_flow.VERSION == 1
-
-
-class TestCannotConnectException:
-    """Tests for CannotConnect exception."""
-
-    def test_cannot_connect_is_home_assistant_error(self):
-        """Test CannotConnect inherits from HomeAssistantError."""
-        from homeassistant.exceptions import HomeAssistantError
-
-        assert issubclass(CannotConnect, HomeAssistantError)
-
-    def test_cannot_connect_message(self):
-        """Test CannotConnect preserves message."""
-        error = CannotConnect("Test message")
-        assert str(error) == "Test message"
-
-
-class TestDefaultConstants:
-    """Tests for default configuration constants."""
-
-    def test_default_addon_url(self):
-        """Test default add-on URL."""
-        assert DEFAULT_ADDON_URL == "http://chorecontrol"
-
-    def test_default_scan_interval(self):
-        """Test default scan interval."""
-        assert DEFAULT_SCAN_INTERVAL == 30
-
-    def test_domain(self):
-        """Test domain constant."""
-        assert DOMAIN == "chorecontrol"
-
-
-class TestDataSchemaValidation:
-    """Tests for data schema validation."""
-
-    def test_schema_requires_addon_url(self):
-        """Test that schema requires addon_url."""
-        from custom_components.chorecontrol.config_flow import STEP_USER_DATA_SCHEMA
-
-        # addon_url should have a default
-        schema_keys = list(STEP_USER_DATA_SCHEMA.schema.keys())
-        key_names = [str(k) for k in schema_keys]
-        assert any(CONF_ADDON_URL in k for k in key_names)
-
-    def test_schema_has_scan_interval(self):
-        """Test that schema includes scan_interval."""
-        from custom_components.chorecontrol.config_flow import STEP_USER_DATA_SCHEMA
-
-        schema_keys = list(STEP_USER_DATA_SCHEMA.schema.keys())
-        key_names = [str(k) for k in schema_keys]
-        assert any(CONF_SCAN_INTERVAL in k for k in key_names)
-
-    def test_scan_interval_has_valid_range(self):
-        """Test that scan_interval validates range."""
-        from custom_components.chorecontrol.config_flow import STEP_USER_DATA_SCHEMA
-        import voluptuous as vol
-
-        # This should not raise
-        STEP_USER_DATA_SCHEMA({CONF_ADDON_URL: "http://test", CONF_SCAN_INTERVAL: 30})
-
-        # Values outside range should raise
-        with pytest.raises(vol.MultipleInvalid):
-            STEP_USER_DATA_SCHEMA({CONF_ADDON_URL: "http://test", CONF_SCAN_INTERVAL: 5})
-
-        with pytest.raises(vol.MultipleInvalid):
-            STEP_USER_DATA_SCHEMA(
-                {CONF_ADDON_URL: "http://test", CONF_SCAN_INTERVAL: 500}
-            )
+from homeassistant.config_entries import SOURCE_USER
+from homeassistant.data_entry_flow import FlowResultType
+
+from custom_components.chorecontrol.const import DOMAIN
+
+
+async def begin(hass, user):
+    return await hass.config_entries.flow.async_init(
+        DOMAIN, context={"source": SOURCE_USER, "user_id": user.id}
+    )
+
+
+async def test_first_time_setup(hass, users):
+    alex, wall = users["alex"], users["wall"]
+    flow = await begin(hass, alex)
+    assert flow["type"] is FlowResultType.FORM and not flow["errors"]
+    login = next(k for k in flow["data_schema"].schema if k == "login")
+    assert login.description["suggested_value"] == alex.id
+
+    async def submit(**data):
+        return await hass.config_entries.flow.async_configure(flow["flow_id"], data)
+
+    good = {"parent": "Alex", "login": alex.id, "kids": ["Emma", " Jack "]}
+    for bad, field in (
+        ({"parent": " "}, "parent"),
+        ({"kids": [" "]}, "kids"),
+        ({"screens": [alex.id]}, "screens"),
+    ):
+        assert field in (await submit(**{**good, **bad}))["errors"]
+    done = await submit(**good, screens=[wall.id])
+    assert done["type"] is FlowResultType.CREATE_ENTRY
+    await hass.async_block_till_done()
+    entry = done["result"]
+    hub = entry.runtime_data
+    assert [k["name"] for k in hub.data.kids.values()] == ["Emma", "Jack"]
+    assert {a.role for a in hub.data.logins.values()} == {"parent", "screen"}
+    assert entry.data == {}  # names live in one place, the database
+
+    assert (await begin(hass, alex))["reason"] == "single_instance_allowed"
+
+    # Removed and added again: the family is still there.
+    await hass.config_entries.async_remove(entry.entry_id)
+    flow = await begin(hass, alex)
+    assert flow["step_id"] == "existing"
+    done = await hass.config_entries.flow.async_configure(flow["flow_id"], {})
+    await hass.async_block_till_done()
+    assert len(done["result"].runtime_data.data.kids) == 2
+
+
+async def choose(home, step):
+    flow = await home.hass.config_entries.options.async_init(home.entry.entry_id)
+    return await home.hass.config_entries.options.async_configure(
+        flow["flow_id"], {"next_step_id": step}
+    )
+
+
+async def submit(home, flow, data):
+    done = await home.hass.config_entries.options.async_configure(flow["flow_id"], data)
+    await home.hass.async_block_till_done()
+    return done
+
+
+async def test_adding_people(home):
+    flow = await choose(home, "add_kid")
+    # Emma's login is taken, so this is refused and explained.
+    data = {"name": "Sam", "ha_user_id": home.users["emma"].id, "points": 40}
+    flow = await submit(home, flow, data)
+    assert "already belongs" in flow["description_placeholders"]["problem"]
+    flow = await submit(home, flow, {"name": "Sam", "points": 40})
+    assert flow["type"] is FlowResultType.CREATE_ENTRY
+    assert home.points("sam") == 40
+
+    flow = await choose(home, "add_parent")
+    await submit(home, flow, {"name": "Bob", "ha_user_id": home.users["bob"].id})
+    await home.act("bob", "adjust_points", kid="Sam", points=1, reason="Hi")
+
+
+@pytest.mark.parametrize("remove", [False, True])
+async def test_changing_or_removing_someone(home, remove):
+    flow = await choose(home, "person")
+    flow = await submit(home, flow, {"person": "2"})
+    assert flow["step_id"] == "edit"
+    await submit(home, flow, {"name": "Em", "remove": remove})
+    kids = [k["name"] for k in home.hub.data.kids.values()]
+    assert kids == (["Jack"] if remove else ["Em", "Jack"])
+    assert home.users["emma"].id not in home.hub.data.logins  # left blank, so unlinked
+
+
+async def test_shared_screens(home):
+    flow = await choose(home, "screens")
+    flow = await submit(home, flow, {"screens": [home.users["alex"].id]})
+    assert flow["errors"]
+    await submit(home, flow, {"screens": [home.users["bob"].id]})
+    roles = {k: a.role for k, a in home.hub.data.logins.items()}
+    assert roles[home.users["bob"].id] == "screen" and home.users["wall"].id not in roles

@@ -1,144 +1,78 @@
-"""Calendar platform for ChoreControl."""
+"""The family's chores by date. Every-day chores are left out, or they'd bury the rest."""
+
 from __future__ import annotations
 
-import logging
 from datetime import date, datetime, timedelta
-from typing import TYPE_CHECKING, Any
+from typing import Any
 
 from homeassistant.components.calendar import CalendarEntity, CalendarEvent
-from homeassistant.helpers.update_coordinator import CoordinatorEntity
+from homeassistant.core import HomeAssistant, callback
+from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
+from homeassistant.util import dt as dt_util
 
-from .const import COORDINATOR, DOMAIN
+from .entity import ChoreEntity
+from .hub import ChoreControlEntry, Hub
 
-if TYPE_CHECKING:
-    from homeassistant.config_entries import ConfigEntry
-    from homeassistant.core import HomeAssistant
-    from homeassistant.helpers.entity_platform import AddEntitiesCallback
-
-    from .coordinator import ChoreControlDataUpdateCoordinator
-
-_LOGGER = logging.getLogger(__name__)
+PARALLEL_UPDATES = 0
+LOOK_AHEAD = timedelta(days=31)
 
 
 async def async_setup_entry(
-    hass: HomeAssistant,
-    entry: ConfigEntry,
-    async_add_entities: AddEntitiesCallback,
+    hass: HomeAssistant,  # noqa: ARG001
+    entry: ChoreControlEntry,
+    async_add_entities: AddConfigEntryEntitiesCallback,
 ) -> None:
-    """Set up ChoreControl calendar platform."""
-    coordinator: ChoreControlDataUpdateCoordinator = hass.data[DOMAIN][entry.entry_id][
-        COORDINATOR
-    ]
-    async_add_entities([ChoreControlCalendar(coordinator)])
+    """Add the calendar."""
+    async_add_entities([ChoreCalendar(entry.runtime_data, "chores")], update_before_add=True)
 
 
-class ChoreControlCalendar(CoordinatorEntity, CalendarEntity):
-    """Calendar entity for ChoreControl chores."""
+class ChoreCalendar(ChoreEntity, CalendarEntity):
+    """Chores still to do, from today on."""
 
-    def __init__(self, coordinator: ChoreControlDataUpdateCoordinator) -> None:
-        """Initialize the calendar."""
-        super().__init__(coordinator)
-        self._attr_unique_id = f"{DOMAIN}_chores_calendar"
-        self._attr_name = "ChoreControl Chores"
+    def __init__(self, hub: Hub, key: str) -> None:
+        """Set up the calendar."""
+        super().__init__(hub, key)
+        self._next: CalendarEvent | None = None
 
     @property
     def event(self) -> CalendarEvent | None:
-        """Return the next upcoming event."""
-        events = self._get_events_for_range(
-            date.today(),
-            date.today() + timedelta(days=7),
-        )
-        if events:
-            return events[0]
-        return None
+        """Return the next one."""
+        return self._next
+
+    async def async_update(self) -> None:
+        """Find the next one."""
+        today = dt_util.now().date()
+        found = await self._events(today, today + LOOK_AHEAD)
+        self._next = found[0] if found else None
+
+    @callback
+    def _handle_coordinator_update(self) -> None:
+        self.async_schedule_update_ha_state(force_refresh=True)
 
     async def async_get_events(
         self,
-        hass: HomeAssistant,
+        hass: HomeAssistant,  # noqa: ARG002
         start_date: datetime,
         end_date: datetime,
     ) -> list[CalendarEvent]:
-        """Return calendar events within a datetime range."""
-        start = start_date.date() if isinstance(start_date, datetime) else start_date
-        end = end_date.date() if isinstance(end_date, datetime) else end_date
-        return self._get_events_for_range(start, end)
+        """Return what falls in the period being looked at."""
+        first = dt_util.as_local(start_date).date()
+        last = dt_util.as_local(end_date - timedelta(microseconds=1)).date()
+        return await self._events(first, last)
 
-    def _get_events_for_range(
-        self,
-        start: date,
-        end: date,
-    ) -> list[CalendarEvent]:
-        """Get events for a date range."""
-        if not self.coordinator.data:
-            return []
+    async def _events(self, first: date, last: date) -> list[CalendarEvent]:
+        hub = self.coordinator
+        found = await hub.async_read(hub.service.calendar, first, last)
+        return [self._event(item) for item in found if not item["every_day"]]
 
-        events = []
-        instances = self.coordinator.data.get("instances", [])
-        today = date.today()
-
-        for inst in instances:
-            # Skip completed/rejected/missed instances
-            status = inst.get("status")
-            if status in ("approved", "rejected", "missed"):
-                continue
-
-            due_date_str = inst.get("due_date")
-
-            if due_date_str:
-                try:
-                    if "T" in due_date_str:
-                        due_date = datetime.fromisoformat(
-                            due_date_str.replace("Z", "+00:00")
-                        ).date()
-                    else:
-                        due_date = datetime.strptime(due_date_str, "%Y-%m-%d").date()
-                except (ValueError, TypeError):
-                    due_date = today
-            else:
-                # "Anytime" chores show on today
-                due_date = today
-
-            # Check if in range
-            if start <= due_date <= end:
-                chore_data = inst.get("chore", {})
-                chore_name = chore_data.get(
-                    "name", inst.get("chore_name", "Unknown Chore")
-                )
-
-                # Get assignee info
-                assignee_name = None
-                if inst.get("assigned_to"):
-                    user = self.coordinator.get_user_by_id(inst["assigned_to"])
-                    if user:
-                        assignee_name = user.get("username")
-
-                # Build description
-                description_parts = []
-                if assignee_name:
-                    description_parts.append(f"Assigned to: {assignee_name}")
-                if chore_data.get("points"):
-                    description_parts.append(f"Points: {chore_data['points']}")
-                description_parts.append(f"Status: {status}")
-
-                events.append(
-                    CalendarEvent(
-                        start=due_date,
-                        end=due_date + timedelta(days=1),
-                        summary=chore_name,
-                        description="\n".join(description_parts),
-                    )
-                )
-
-        # Sort by date
-        events.sort(key=lambda e: e.start)
-        return events
-
-    @property
-    def device_info(self) -> dict[str, Any]:
-        """Return device info."""
-        return {
-            "identifiers": {(DOMAIN, "chorecontrol")},
-            "name": "ChoreControl",
-            "manufacturer": "ChoreControl",
-            "model": "Chore Management System",
-        }
+    def _event(self, item: dict[str, Any]) -> CalendarEvent:
+        kids = self.coordinator.data.kids
+        names = [kids[k]["name"] for k in item["kids"] if k in kids]
+        joined = (" or " if item["who"] == "anyone" else " and ").join(names)
+        due = date.fromisoformat(item["due"])
+        return CalendarEvent(
+            start=due,
+            end=due + timedelta(days=1),
+            summary=f"{item['name']} ({joined})",
+            uid=f"{item['chore_id']}:{item['due']}",
+        )

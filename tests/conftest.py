@@ -1,169 +1,207 @@
-"""Fixtures for ChoreControl tests."""
+"""A real Home Assistant: its own startup code, web server, logins and database file.
+
+Only the clock is ours, so that a test can move to tomorrow. Nothing here depends on
+Home Assistant's internal test kit, which lags behind its releases.
+"""
+
 from __future__ import annotations
 
-import sys
-from datetime import datetime
-from unittest.mock import AsyncMock, MagicMock
+import logging
+import socket
+from contextlib import contextmanager
+from datetime import UTC, datetime
+from typing import Any
+from zoneinfo import ZoneInfo
 
+import aiohttp
 import pytest
+from homeassistant import bootstrap, config_entries, loader
+from homeassistant.auth.const import GROUP_ID_ADMIN, GROUP_ID_USER
+from homeassistant.config_entries import SOURCE_USER
+from homeassistant.core import Context, HomeAssistant
+from homeassistant.core_config import async_process_ha_core_config
+from homeassistant.helpers import event
+from homeassistant.setup import async_setup_component
+from homeassistant.util import dt as dt_util
 
-# Mock homeassistant.components.webhook before any imports
-# to avoid circular import issues
-mock_webhook = MagicMock()
-mock_webhook.async_generate_url = MagicMock(
-    return_value="http://localhost:8123/api/webhook/chorecontrol_events"
-)
-mock_webhook.async_register = MagicMock()
-mock_webhook.async_unregister = MagicMock()
-sys.modules["homeassistant.components.webhook"] = mock_webhook
+from custom_components.chorecontrol.const import DOMAIN
+
+ZONE = ZoneInfo("America/Edmonton")
 
 
-@pytest.fixture
-def mock_api_client():
-    """Return a mocked API client."""
-    client = AsyncMock()
+class Clock:
+    """The time Home Assistant believes it is."""
 
-    # Default responses
-    client.check_health.return_value = True
-    client.get_users.return_value = [
-        {"id": 1, "username": "parent1", "role": "parent", "points": 0},
-        {"id": 2, "username": "emma", "role": "kid", "points": 45},
-        {"id": 3, "username": "jack", "role": "kid", "points": 30},
-    ]
-    client.get_chores.return_value = [
-        {"id": 1, "name": "Take out trash", "points": 5, "is_active": True, "assignment_type": "individual"},
-        {"id": 2, "name": "Make bed", "points": 3, "is_active": True, "assignment_type": "individual"},
-        {"id": 3, "name": "Feed dog", "points": 4, "is_active": True, "assignment_type": "shared"},
-    ]
+    def __init__(self, patch: pytest.MonkeyPatch) -> None:
+        self.at: datetime | None = datetime(2027, 1, 4, 9, tzinfo=ZONE)
+        patch.setattr(dt_util, "utcnow", self.utcnow)
+        patch.setattr(dt_util, "now", self.now)
+        patch.setattr(event, "time_tracker_utcnow", self.utcnow)
+        patch.setattr(event, "time_tracker_timestamp", lambda: self.utcnow().timestamp())
 
-    today = datetime.now().strftime("%Y-%m-%d")
-    client.get_instances.return_value = [
-        {
-            "id": 1,
-            "chore_id": 1,
-            "status": "assigned",
-            "assigned_to": 2,
-            "claimed_by": None,
-            "due_date": today,
-            "chore": {"name": "Take out trash", "points": 5, "assignment_type": "individual"},
-        },
-        {
-            "id": 2,
-            "chore_id": 2,
-            "status": "claimed",
-            "assigned_to": 2,
-            "claimed_by": 2,
-            "due_date": today,
-            "chore": {"name": "Make bed", "points": 3, "assignment_type": "individual"},
-        },
-        {
-            "id": 3,
-            "chore_id": 3,
-            "status": "assigned",
-            "assigned_to": None,
-            "claimed_by": None,
-            "due_date": today,
-            "chore": {"name": "Feed dog", "points": 4, "assignment_type": "shared"},
-        },
-        {
-            "id": 4,
-            "chore_id": 1,
-            "status": "approved",
-            "assigned_to": 2,
-            "claimed_by": 2,
-            "due_date": today,
-            "approved_at": f"{today}T10:00:00Z",
-            "chore": {"name": "Take out trash", "points": 5, "assignment_type": "individual"},
-        },
-    ]
-    client.get_rewards.return_value = [
-        {"id": 1, "name": "Ice cream", "points_cost": 20, "is_active": True},
-        {"id": 2, "name": "Movie night", "points_cost": 50, "is_active": True},
-    ]
+    def utcnow(self) -> datetime:
+        return self.at.astimezone(UTC) if self.at else datetime.now(UTC)
 
-    return client
+    def now(self, zone=None) -> datetime:
+        return self.utcnow().astimezone(zone or dt_util.get_default_time_zone())
+
+    @contextmanager
+    def real(self):
+        """Use the true time, for sign-in tokens, which are checked against it."""
+        at, self.at = self.at, None
+        yield
+        self.at = at
+
+    def move(self, hass: HomeAssistant, when: datetime) -> None:
+        """Jump ahead, running whatever Home Assistant has set to happen by then."""
+        self.at = when
+        for timer in list(hass.loop._scheduled):
+            due = getattr(timer._callback, "expected_fire_timestamp", None)
+            if due is not None and due <= when.timestamp() and not timer.cancelled():
+                fire = timer._callback
+                timer.cancel()
+                fire()
 
 
 @pytest.fixture
-def mock_coordinator(mock_api_client):
-    """Return a mocked coordinator with test data."""
-    coordinator = MagicMock()
-    coordinator.api_client = mock_api_client
+def clock(monkeypatch):
+    return Clock(monkeypatch)
 
-    # Pre-computed data that coordinator would produce
-    coordinator.data = {
-        "users": mock_api_client.get_users.return_value,
-        "kids": [u for u in mock_api_client.get_users.return_value if u["role"] == "kid"],
-        "chores": mock_api_client.get_chores.return_value,
-        "instances": mock_api_client.get_instances.return_value,
-        "rewards": mock_api_client.get_rewards.return_value,
-        "api_connected": True,
-        "pending_approvals_count": 1,  # One claimed instance
-        "instances_by_user": {
-            2: {
-                "assigned": [mock_api_client.get_instances.return_value[0]],
-                "claimed": [mock_api_client.get_instances.return_value[1]],
-                "approved_today": [mock_api_client.get_instances.return_value[3]],
-                "approved_this_week": [mock_api_client.get_instances.return_value[3]],
-            },
-            3: {
-                "assigned": [],
-                "claimed": [],
-                "approved_today": [],
-                "approved_this_week": [],
-            },
-        },
-        "claimable_instances": [
-            {
-                "instance_id": 1,
-                "chore_name": "Take out trash",
-                "chore_id": 1,
-                "due_date": datetime.now().strftime("%Y-%m-%d"),
-                "points": 5,
-                "assigned_to": 2,
-                "assignment_type": "individual",
-            },
-            {
-                "instance_id": 3,
-                "chore_name": "Feed dog",
-                "chore_id": 3,
-                "due_date": datetime.now().strftime("%Y-%m-%d"),
-                "points": 4,
-                "assigned_to": None,
-                "assignment_type": "shared",
-            },
-        ],
+
+@pytest.fixture
+async def hass(clock, tmp_path):
+    """A started Home Assistant with nothing set up but the essentials."""
+    with socket.socket() as probe:
+        probe.bind(("127.0.0.1", 0))
+        port = probe.getsockname()[1]
+    config = {
+        "homeassistant": {"time_zone": str(ZONE), "name": "Home"},
+        "http": {"server_host": ["127.0.0.1"], "server_port": port},
     }
+    found = HomeAssistant(str(tmp_path))
+    loader.async_setup(found)
+    found.config_entries = config_entries.ConfigEntries(found, config)
+    assert await bootstrap.async_load_base_functionality(found)
+    await async_process_ha_core_config(found, config["homeassistant"])
+    for part in ("homeassistant", "http", "auth", "websocket_api"):
+        assert await async_setup_component(found, part, config), part
+    await found.async_start()
+    found.data["test_url"] = f"ws://127.0.0.1:{port}/api/websocket"
+    problems: list[str] = []
+    handler = logging.Handler(logging.ERROR)
+    handler.emit = lambda record: problems.append(record.getMessage())
+    logging.getLogger().addHandler(handler)
+    found.data["test_problems"] = problems
+    yield found
+    logging.getLogger().removeHandler(handler)
+    await found.async_stop(force=True)
+    assert problems == [], "Home Assistant logged errors"
 
-    def get_kid_stats(user_id):
-        if user_id == 2:
-            return {
-                "points": 45,
-                "pending_count": 1,
-                "claimed_count": 1,
-                "completed_today": 1,
-                "completed_this_week": 1,
-            }
-        elif user_id == 3:
-            return {
-                "points": 30,
-                "pending_count": 0,
-                "claimed_count": 0,
-                "completed_today": 0,
-                "completed_this_week": 0,
-            }
-        return {
-            "points": 0,
-            "pending_count": 0,
-            "claimed_count": 0,
-            "completed_today": 0,
-            "completed_this_week": 0,
-        }
 
-    coordinator.get_kid_stats = get_kid_stats
-    coordinator.get_user_by_id = lambda uid: next(
-        (u for u in coordinator.data["users"] if u["id"] == uid), None
-    )
-    coordinator.async_request_refresh = AsyncMock()
+@pytest.fixture
+async def users(hass):
+    """A parent, a kid, the wall's shared login, and an admin who isn't in the family."""
+    roles = {
+        "alex": GROUP_ID_ADMIN,
+        "emma": GROUP_ID_USER,
+        "wall": GROUP_ID_USER,
+        "bob": GROUP_ID_ADMIN,
+    }
+    return {n: await hass.auth.async_create_user(n, group_ids=[g]) for n, g in roles.items()}
 
-    return coordinator
+
+class Socket:
+    """A signed-in connection, as a browser makes."""
+
+    def __init__(self, ws: aiohttp.ClientWebSocketResponse) -> None:
+        self._ws, self._last = ws, 0
+
+    async def send(self, command: str, **data: Any) -> None:
+        self._last += 1
+        await self._ws.send_json({"id": self._last, "type": f"{DOMAIN}/{command}", **data})
+
+    async def read(self) -> dict[str, Any]:
+        return await self._ws.receive_json(timeout=10)
+
+    async def ask(self, command: str, **data: Any) -> dict[str, Any]:
+        await self.send(command, **data)
+        return await self.read()
+
+
+class Home:
+    """A family using ChoreControl."""
+
+    def __init__(self, hass: HomeAssistant, clock: Clock, users: dict[str, Any]) -> None:
+        self.hass, self.clock, self.users = hass, clock, users
+        self._browser = aiohttp.ClientSession()
+
+    async def start(self) -> None:
+        flow = await self.hass.config_entries.flow.async_init(
+            DOMAIN, context={"source": SOURCE_USER}
+        )
+        done = await self.hass.config_entries.flow.async_configure(
+            flow["flow_id"],
+            {
+                "parent": "Alex",
+                "login": self.users["alex"].id,
+                "kids": ["Emma", "Jack"],
+                "screens": [self.users["wall"].id],
+            },
+        )
+        await self.hass.async_block_till_done()
+        self.entry = done["result"]
+        emma = self.kid("Emma")
+        await self.hub.async_act(
+            None, self.hub.service.save_member, emma, ha_user_id=self.users["emma"].id
+        )
+
+    async def close(self) -> None:
+        await self._browser.close()
+
+    @property
+    def hub(self):
+        return self.entry.runtime_data
+
+    def kid(self, name: str) -> int:
+        return next(k for k, v in self.hub.data.kids.items() if v["name"] == name)
+
+    async def act(self, by: str | None, action: str, /, **data: Any) -> Any:
+        """Run a Home Assistant action as someone, or as an automation."""
+        context = Context(user_id=self.users[by].id if by else None)
+        result = await self.hass.services.async_call(
+            DOMAIN, action, data, blocking=True, context=context, return_response=True
+        )
+        await self.hass.async_block_till_done()
+        return result
+
+    def state(self, entity: str) -> str:
+        found = self.hass.states.get(entity)
+        assert found, f"{entity} isn't in {sorted(self.hass.states.async_entity_ids())}"
+        return found.state
+
+    def points(self, kid: str) -> int:
+        return int(self.state(f"sensor.{kid}_points"))
+
+    async def go_to(self, *when: int) -> None:
+        self.clock.move(self.hass, datetime(*when, tzinfo=ZONE))
+        await self.hass.async_block_till_done(wait_background_tasks=True)
+
+    async def socket(self, who: str) -> Socket:
+        with self.clock.real():
+            auth = self.hass.auth
+            refresh = await auth.async_create_refresh_token(self.users[who], "http://test/")
+            token = auth.async_create_access_token(refresh)
+        ws = await self._browser.ws_connect(self.hass.data["test_url"])
+        assert (await ws.receive_json())["type"] == "auth_required"
+        await ws.send_json({"type": "auth", "access_token": token})
+        assert (await ws.receive_json())["type"] == "auth_ok"
+        return Socket(ws)
+
+
+@pytest.fixture
+async def home(hass, clock, users):
+    """A running ChoreControl, on a Monday morning."""
+    found = Home(hass, clock, users)
+    await found.start()
+    yield found
+    await found.close()

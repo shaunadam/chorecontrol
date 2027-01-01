@@ -33,7 +33,12 @@ only call `core.Service`.
 ```bash
 # Core tests (needs only pytest; add -n auto with pytest-xdist)
 python3 -m pytest tests_core
+# Integration tests: they start a real Home Assistant (Python 3.14)
+pip install homeassistant -r requirements-test.txt
+python3 -m pytest tests -n auto
 ```
+The Home Assistant side is thin: `hub.py` runs the core and refreshes everything, and
+`actions.py` (by name), `websocket.py` (for our screens) and the entities all go through it.
 
 ### Pre-commit Hooks
 This project uses ruff, black, mypy, and bandit. Run before committing:

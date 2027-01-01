@@ -1,65 +1,31 @@
-"""Binary sensor platform for ChoreControl."""
+"""Whether a kid has finished for the day."""
+
 from __future__ import annotations
 
-import logging
-from typing import TYPE_CHECKING
+from homeassistant.components.binary_sensor import BinarySensorEntity
+from homeassistant.core import HomeAssistant
+from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
-from homeassistant.components.binary_sensor import (
-    BinarySensorDeviceClass,
-    BinarySensorEntity,
-)
-from homeassistant.helpers.update_coordinator import CoordinatorEntity
+from .entity import ChoreEntity, add_for_each_kid
+from .hub import ChoreControlEntry
 
-from .const import COORDINATOR, DOMAIN
-
-if TYPE_CHECKING:
-    from homeassistant.config_entries import ConfigEntry
-    from homeassistant.core import HomeAssistant
-    from homeassistant.helpers.entity_platform import AddEntitiesCallback
-
-    from .coordinator import ChoreControlDataUpdateCoordinator
-
-_LOGGER = logging.getLogger(__name__)
+PARALLEL_UPDATES = 0
 
 
 async def async_setup_entry(
-    hass: HomeAssistant,
-    entry: ConfigEntry,
-    async_add_entities: AddEntitiesCallback,
+    hass: HomeAssistant,  # noqa: ARG001
+    entry: ChoreControlEntry,
+    async_add_entities: AddConfigEntryEntitiesCallback,
 ) -> None:
-    """Set up ChoreControl binary sensor platform."""
-    coordinator: ChoreControlDataUpdateCoordinator = hass.data[DOMAIN][entry.entry_id][
-        COORDINATOR
-    ]
-
-    _LOGGER.debug("Setting up ChoreControl binary sensor platform")
-    async_add_entities([ChoreControlApiConnectedSensor(coordinator)])
+    """Add one per kid."""
+    hub = entry.runtime_data
+    add_for_each_kid(entry, async_add_entities, lambda kid: [AllDone(hub, "all_done", kid)])
 
 
-class ChoreControlApiConnectedSensor(CoordinatorEntity, BinarySensorEntity):
-    """Binary sensor for API connection status."""
-
-    def __init__(self, coordinator: ChoreControlDataUpdateCoordinator) -> None:
-        """Initialize the binary sensor."""
-        super().__init__(coordinator)
-        self._attr_unique_id = f"{DOMAIN}_api_connected"
-        self._attr_name = "API connected"
-        self._attr_device_class = BinarySensorDeviceClass.CONNECTIVITY
-        self._attr_has_entity_name = True
+class AllDone(ChoreEntity, BinarySensorEntity):
+    """On when nothing is left to do today."""
 
     @property
-    def is_on(self) -> bool:
-        """Return True if API is connected."""
-        if not self.coordinator.data:
-            return False
-        return self.coordinator.data.get("api_connected", False)
-
-    @property
-    def device_info(self) -> dict:
-        """Return device info."""
-        return {
-            "identifiers": {(DOMAIN, "chorecontrol")},
-            "name": "ChoreControl",
-            "manufacturer": "ChoreControl",
-            "model": "Chore Management System",
-        }
+    def is_on(self) -> bool | None:
+        """Return whether they've finished."""
+        return not self.kid["todo"] if self.kid else None

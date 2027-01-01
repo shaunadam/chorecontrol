@@ -1,6 +1,6 @@
 # ChoreControl 2.0 plan
 
-Based on the findings in [REVIEW.md](REVIEW.md). Work happens on a separate branch; 1.x on `main` is untouched until cutover.
+Based on the findings in [REVIEW.md](REVIEW.md). Work happens on a separate branch. 1.x isn't in use, so nothing is done to preserve it: 2.0 replaces it on the live Home Assistant as soon as that's useful.
 
 ## What 2.0 must feel like
 
@@ -266,9 +266,11 @@ Each ends with something you can check. Don't start the next until it passes.
 - **Done when:** the simulation has no duplicate, missing or drifting turns; every ledger balances; running any job twice changes nothing.
 - Built: `custom_components/chorecontrol/core/`, tested in `tests_core/`.
 
-### Phase 2: into Home Assistant (medium)
+### Phase 2: into Home Assistant (medium) (built)
 - Setup by UI, linking people to Home Assistant users, WebSocket API, actions, entities, daily rollover, catch-up after downtime, backup hooks.
-- Tests use a real in-process Home Assistant, with no mocked halves. CI covers the current and beta releases.
+- Tests start a real Home Assistant in-process, with its web server, logins and backup. CI covers the oldest supported (2026.10), current and beta releases.
+- The 1.x integration is gone from this branch. [TRYING.md](TRYING.md) explains how to install this one.
+- Actions run by a person are limited to what that person may do. Actions run by an automation count as Home Assistant itself, with full rights.
 - **Done when:** the whole cycle (create, done, approve, redeem) works from Developer Tools, the wall login is refused every parent action, and a backup taken mid-use restores cleanly.
 
 ### Phase 3: daily use (large)
