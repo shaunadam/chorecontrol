@@ -8,7 +8,7 @@ Needs Home Assistant 2026.10 or newer.
 ## Install
 
 1. Make a Home Assistant backup.
-2. If 1.x is installed, remove it: delete ChoreControl in **Settings > Devices & services**, then uninstall the add-on. 2.0 doesn't read anything from it.
+2. If 1.x is installed, delete ChoreControl in **Settings > Devices & services**, then uninstall the add-on. 2.0 can't be added while 1.x is still listed, and it doesn't read anything from it.
 3. Delete `/config/custom_components/chorecontrol`, then copy this repository's `custom_components/chorecontrol` folder there.
 4. Restart Home Assistant.
 5. **Settings > Devices & services > Add integration > ChoreControl.** Enter your name, your kids' names, and choose the `kids` login as a shared screen.

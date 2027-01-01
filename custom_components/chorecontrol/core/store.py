@@ -187,7 +187,7 @@ class Store:
         if found > VERSION:
             raise CoreError("This database was made by a newer version of ChoreControl.")
         if 0 < found < VERSION and self.path != ":memory:":
-            copy = sqlite3.connect(f"{self.path}.v{found}.bak")
+            copy = sqlite3.connect(f"{self.path}-v{found}.bak")
             with copy:
                 self._db.backup(copy)
             copy.close()
