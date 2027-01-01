@@ -18,7 +18,7 @@ def main() -> None:
     """Follow every dependency's dependencies."""
     found: set[str] = set()
     seen: set[str] = set()
-    todo = [*json.loads(OURS.read_text())["dependencies"], "backup", "homeassistant"]
+    todo = [*json.loads(OURS.read_text())["dependencies"], "backup", "hassio", "homeassistant"]
     # Home Assistant loads these to describe its actions to a browser.
     helper = (HERE.parent / "helpers/service.py").read_text()
     names = re.search(r"from homeassistant\.components import \((.*?)\)\n", helper, re.S)
