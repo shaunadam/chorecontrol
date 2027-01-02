@@ -1,13 +1,15 @@
 {
   "domain": "chorecontrol",
   "name": "ChoreControl",
-  "codeowners": [],
+  "after_dependencies": ["mobile_app"],
+  "codeowners": ["@shaunadam"],
   "config_flow": true,
-  "dependencies": [],
+  "dependencies": ["frontend", "http", "panel_custom", "websocket_api"],
   "documentation": "https://github.com/shaunadam/chorecontrol",
-  "integration_type": "hub",
-  "iot_class": "local_polling",
+  "integration_type": "service",
+  "iot_class": "calculated",
   "issue_tracker": "https://github.com/shaunadam/chorecontrol/issues",
-  "requirements": ["aiohttp>=3.8.0"],
-  "version": "0.1.2"
+  "requirements": [],
+  "single_config_entry": true,
+  "version": "2.0.0-alpha.4"
 }

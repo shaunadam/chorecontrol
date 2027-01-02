@@ -1,5 +1,9 @@
 # ChoreControl
 
+> **2.0 is being built here.** The integration in `custom_components/` is now 2.0 and works
+> without the add-on. See [trying it](docs/v2/TRYING.md) and [the plan](docs/v2/PLAN.md).
+> Everything below describes 1.x.
+
 A comprehensive chore management system for Home Assistant that helps families track chores, manage points, and reward kids for completing tasks.
 
 ## Features
