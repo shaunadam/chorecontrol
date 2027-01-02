@@ -139,6 +139,9 @@ export const page = css`
   section {
     margin-bottom: 30px;
   }
+  section > p {
+    margin-bottom: 10px;
+  }
   .solid,
   [aria-pressed="true"] {
     background: light-dark(#1d1b22, #f4f1ec);

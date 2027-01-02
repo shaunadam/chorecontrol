@@ -45,6 +45,9 @@ change (CI checks). `tests/test_screens.py` drives them in a browser inside Home
 ```bash
 cd frontend && npm ci && npm run check && npm run build
 ```
+`card.ts` is a separate small bundle, the dashboard card. Notifications are `phones.py` (sending and
+buttons) with their words in `core/notices.py`.
+
 The Home Assistant side is thin: `hub.py` runs the core and refreshes everything, and
 `actions.py` (by name), `websocket.py` (for our screens) and the entities all go through it.
 

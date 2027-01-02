@@ -157,7 +157,7 @@ custom_components/chorecontrol/
 │   └── store.py       SQLite + numbered migrations, export/import
 ├── api.py           WebSocket commands for the UI
 ├── services.py      Home Assistant actions   ┐ thin: check identity,
-├── notify.py        Actionable notifications ┘ call core.service
+├── phones.py        Actionable notifications ┘ call core.service
 ├── backup.py        Pause and flush around backups
 ├── entities…        sensor, todo, calendar, event
 └── frontend/        Panel and dashboard card (TypeScript + Lit, bundled)
@@ -283,7 +283,7 @@ Each ends with something you can check. Don't start the next until it passes.
 - Rewards and Family screens, starting balances, points history. Home Assistant's own calendar shows what's due beyond the next week.
 - **Done when:** all your real chores can be entered from a phone, each in under 30 seconds.
 
-### Phase 5: beyond the panel (small)
+### Phase 5: beyond the panel (small) (built)
 - Notifications with buttons, dashboard card, example automations.
 - **Done when:** a parent can approve from a locked phone.
 

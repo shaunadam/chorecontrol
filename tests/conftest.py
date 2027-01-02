@@ -16,6 +16,7 @@ from zoneinfo import ZoneInfo
 
 import aiohttp
 import pytest
+from aiohttp import web
 from homeassistant import bootstrap, config_entries, loader
 from homeassistant.auth.const import GROUP_ID_ADMIN, GROUP_ID_USER
 from homeassistant.config_entries import SOURCE_USER
@@ -128,7 +129,8 @@ class Socket:
 
     async def send(self, command: str, **data: Any) -> None:
         self._last += 1
-        await self._ws.send_json({"id": self._last, "type": f"{DOMAIN}/{command}", **data})
+        kind = command if "/" in command else f"{DOMAIN}/{command}"
+        await self._ws.send_json({"id": self._last, "type": kind, **data})
 
     async def read(self) -> dict[str, Any]:
         return await self._ws.receive_json(timeout=10)
@@ -143,7 +145,7 @@ class Home:
 
     def __init__(self, hass: HomeAssistant, clock: Clock, users: dict[str, Any]) -> None:
         self.hass, self.clock, self.users = hass, clock, users
-        self._browser = aiohttp.ClientSession()
+        self.browser = aiohttp.ClientSession()
 
     async def start(self) -> None:
         flow = await self.hass.config_entries.flow.async_init(
@@ -166,7 +168,7 @@ class Home:
         )
 
     async def close(self) -> None:
-        await self._browser.close()
+        await self.browser.close()
 
     @property
     def hub(self):
@@ -196,16 +198,107 @@ class Home:
         self.clock.move(self.hass, datetime(*when, tzinfo=ZONE))
         await self.hass.async_block_till_done(wait_background_tasks=True)
 
-    async def socket(self, who: str) -> Socket:
+    @property
+    def url(self) -> str:
+        found: str = self.hass.data["test_url"]
+        return found.replace("ws:", "http:").removesuffix("/api/websocket")
+
+    async def token(self, who: str) -> str:
         with self.clock.real():
             auth = self.hass.auth
             refresh = await auth.async_create_refresh_token(self.users[who], "http://test/")
-            token = auth.async_create_access_token(refresh)
-        ws = await self._browser.ws_connect(self.hass.data["test_url"])
+            return auth.async_create_access_token(refresh)
+
+    async def socket(self, who: str) -> Socket:
+        token = await self.token(who)
+        ws = await self.browser.ws_connect(self.hass.data["test_url"])
         assert (await ws.receive_json())["type"] == "auth_required"
         await ws.send_json({"type": "auth", "access_token": token})
         assert (await ws.receive_json())["type"] == "auth_ok"
         return Socket(ws)
+
+
+class Phone:
+    """A phone with the Home Assistant app, as far as Home Assistant can tell."""
+
+    def __init__(self, home: Home, name: str, webhook: str) -> None:
+        self.home, self.name, self._webhook = home, name, webhook
+        self.got: list[dict[str, Any]] = []
+
+    @property
+    def showing(self) -> dict[str, dict[str, Any]]:
+        """What's on the screen: a newer one with the same tag replaces an older one."""
+        out: dict[str, dict[str, Any]] = {}
+        for sent in self.got:
+            tag = sent["data"]["tag"].removeprefix("chorecontrol-")
+            out.pop(tag, None)
+            if sent["message"] != "clear_notification":
+                out[tag] = sent
+        return out
+
+    async def press(self, title: str, tag: str, words: str | None = None) -> None:
+        buttons = {b["title"]: b["action"] for b in self.showing[tag]["data"]["actions"]}
+        await self.fire(buttons[title], words)
+
+    async def fire(self, action: str, words: str | None = None) -> None:
+        data = {"action": action} | ({"reply_text": words} if words is not None else {})
+        event = {"event_type": "mobile_app_notification_action", "event_data": data}
+        url = f"{self.home.url}/api/webhook/{self._webhook}"
+        body = {"type": "fire_event", "data": event}
+        async with self.home.browser.post(url, json=body) as answer:
+            assert answer.status == 200
+        await self.home.hass.async_block_till_done()
+
+
+@pytest.fixture
+async def add_phone(home):
+    """Sign in to the app on a phone, as someone. Messages arrive at a small web server."""
+    phones: dict[str, Phone] = {}
+
+    async def push(request: web.Request) -> web.Response:
+        sent = await request.json()
+        phone = phones.get(sent["push_token"])
+        if phone is None:
+            return web.json_response({"errorMessage": "Gone"}, status=500)
+        phone.got.append(sent)
+        return web.json_response({}, status=201)
+
+    app = web.Application()
+    app.router.add_post("/push", push)
+    runner = web.AppRunner(app)
+    await runner.setup()
+    site = web.TCPSite(runner, "127.0.0.1", 0)
+    await site.start()
+    port = runner.addresses[0][1]
+    assert await async_setup_component(home.hass, "mobile_app", {})
+
+    async def add(who: str, name: str = "Phone", works: bool = True) -> Phone:
+        key = f"{who}-{name}-{len(phones)}"
+        details = {
+            "app_id": "io.robbie.HomeAssistant",
+            "app_name": "Home Assistant",
+            "app_version": "2026.12",
+            "device_id": key,
+            "device_name": name,
+            "manufacturer": "Google",
+            "model": "Pixel",
+            "os_name": "Android",
+            "os_version": "16",
+            "supports_encryption": False,
+            "app_data": {"push_token": key, "push_url": f"http://127.0.0.1:{port}/push"},
+        }
+        head = {"Authorization": f"Bearer {await home.token(who)}"}
+        url = f"{home.url}/api/mobile_app/registrations"
+        async with home.browser.post(url, json=details, headers=head) as answer:
+            assert answer.status == 201
+            found = Phone(home, name, (await answer.json())["webhook_id"])
+        if works:
+            phones[key] = found
+        await home.hass.async_block_till_done()
+        return found
+
+    yield add
+    await runner.cleanup()
 
 
 @pytest.fixture

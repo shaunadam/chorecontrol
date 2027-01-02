@@ -9,8 +9,8 @@ await copyFile(`${font}/files/lexend-latin-wght-normal.woff2`, `${out}/lexend.wo
 await copyFile(`${font}/LICENSE`, `${out}/lexend-license.txt`);
 
 const options = {
-  entryPoints: ["src/panel.ts"],
-  outfile: `${out}/chorecontrol.js`,
+  entryPoints: { chorecontrol: "src/panel.ts", card: "src/card.ts" },
+  outdir: out,
   bundle: true,
   minify: true,
   format: "esm",

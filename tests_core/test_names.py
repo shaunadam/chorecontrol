@@ -109,7 +109,14 @@ def test_undo_done_by_turn(fam):
 def test_describe(fam):
     fam.chore("Garage", who="together")
     did = fam.do(fam.open(1)[0], fam.emma, fam.jack)
-    item = {"name": "Garage", "kids": ["Emma", "Jack"], "points": 5, "note": None}
+    item = {
+        "name": "Garage",
+        "kids": ["Emma", "Jack"],
+        "kid_ids": [fam.emma, fam.jack],
+        "points": 5,
+        "note": None,
+        "thanks": None,
+    }
     assert fam.app.describe(did["action"]) == {
         "kind": "done",
         "by": None,

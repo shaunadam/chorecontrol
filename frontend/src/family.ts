@@ -116,7 +116,7 @@ export class Family extends LitElement {
               ${this.open?.id === parent.id ? this.edit(parent) : nothing}`,
         )}
       </section>
-      ${this.daysOff()} ${this.screens()}
+      ${this.notifications(people)} ${this.daysOff()} ${this.screens()}
     </div>`;
   }
 
@@ -439,6 +439,88 @@ export class Family extends LitElement {
         <button ?disabled=${!first || this.busy.has("add_holiday")} @click=${add}>Add</button>
       </div>
     </section>`;
+  }
+
+  private notifications(people: Member[]) {
+    const at = this.house.reminder;
+    const remind = (time: string | null) =>
+      this.act("set_reminder", { at: time }, time ? "Reminder saved" : "No more daily reminders");
+    const linked = people.filter((m) => m.ha_user_id);
+    return html`<section aria-labelledby="notify">
+      <div class="title"><h2 id="notify">Notifications</h2></div>
+      <p>
+        Parents hear when something needs an answer, and can answer from the notification. Kids with
+        their own phone get the good news.
+      </p>
+      ${linked.map((member) => this.phones(member))}
+      <label class="tick">
+        <input
+          type="checkbox"
+          .checked=${!!at}
+          @change=${(e: Event) => remind((e.target as HTMLInputElement).checked ? "17:00" : null)}
+        />
+        Remind everyone once a day what's left
+      </label>
+      ${
+        at
+          ? html`<label
+              >At
+              <input
+                type="time"
+                .value=${at}
+                @change=${(e: Event) => text(e) && void remind(text(e))}
+            /></label>`
+          : nothing
+      }
+    </section>`;
+  }
+
+  private phones(member: Member) {
+    const phones = this.house.phones.filter((p) => p.login === member.ha_user_id);
+    const every = phones.length > 1 ? "all their phones" : "on";
+    const choices: [string | null, string][] = [
+      [null, every],
+      ...(phones.length > 1 ? phones.map((p) => [p.id, p.name] as [string, string]) : []),
+      ["off", "off"],
+    ];
+    // A phone that's gone counts as all of them, as it does when sending.
+    const value = choices.some(([v]) => v === member.notify) ? member.notify : null;
+    const change = (notify: string | null) =>
+      this.act("save_member", { member_id: member.id, notify }, `${member.name}: saved`);
+    const test = () =>
+      this.act(
+        "test_phones",
+        { member_id: member.id },
+        "Sent. If it doesn't arrive, check that the app may show notifications",
+      );
+    return html`<div class="row">
+      <p>
+        <strong>${member.name}</strong>
+        <small
+          >${
+            phones.length
+              ? phones.map((p) => p.name).join(", ")
+              : `No phone yet. Sign in to the Home Assistant app on it as ${
+                  this.house.logins.find((l) => l.id === member.ha_user_id)?.name ?? member.name
+                }, and allow notifications.`
+          }</small
+        >
+      </p>
+      ${
+        phones.length
+          ? html`<div class="btns">
+              ${choose(`Notifications for ${member.name}`, value, choices, change)}
+              <button
+                aria-label="Send ${member.name} a test"
+                ?disabled=${value === "off" || this.busy.has("test_phones")}
+                @click=${test}
+              >
+                Send a test
+              </button>
+            </div>`
+          : nothing
+      }
+    </div>`;
   }
 
   private screens() {

@@ -1,4 +1,4 @@
-"""ChoreControl's own page in Home Assistant.
+"""ChoreControl's own page in Home Assistant, and its dashboard card.
 
 The page belongs to Home Assistant's run, not to the config entry, so a screen left
 open on the wall keeps its place while the integration reloads.
@@ -18,18 +18,24 @@ from .const import DOMAIN
 
 FOLDER = Path(__file__).parent / "frontend"
 SCRIPT = "chorecontrol.js"
+CARD = "card.js"  # for anyone's dashboard, so it's small and loads on every page
 URL = f"/{DOMAIN}_static"
 VERSION: HassKey[str] = HassKey(f"{DOMAIN}_screens")
 
 
 def _fingerprint() -> str:
-    return hashlib.sha256((FOLDER / SCRIPT).read_bytes()).hexdigest()[:12]
+    both = b"".join((FOLDER / name).read_bytes() for name in (SCRIPT, CARD))
+    return hashlib.sha256(both).hexdigest()[:12]
 
 
 @callback
 def screens_version(hass: HomeAssistant) -> str:
     """Return which screens are installed, so that open ones know when to reload."""
     return hass.data[VERSION]
+
+
+def _card_url(hass: HomeAssistant) -> str:
+    return f"{URL}/{CARD}?v={screens_version(hass)}"
 
 
 async def async_setup(hass: HomeAssistant) -> None:
@@ -40,7 +46,8 @@ async def async_setup(hass: HomeAssistant) -> None:
 
 
 async def async_show(hass: HomeAssistant) -> None:
-    """Add the page to the sidebar, unless it's there."""
+    """Add the card, and the page to the sidebar, unless it's there."""
+    frontend.add_extra_js_url(hass, _card_url(hass))
     if DOMAIN in hass.data.get(frontend.DATA_PANELS, {}):
         return
     await panel_custom.async_register_panel(
@@ -55,5 +62,6 @@ async def async_show(hass: HomeAssistant) -> None:
 
 @callback
 def async_remove(hass: HomeAssistant) -> None:
-    """Take the page out of the sidebar."""
+    """Take the card and the page away."""
+    frontend.remove_extra_js_url(hass, _card_url(hass))
     frontend.async_remove_panel(hass, DOMAIN)

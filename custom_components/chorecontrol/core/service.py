@@ -7,6 +7,7 @@ returns an action number that can be handed to `undo`.
 from __future__ import annotations
 
 import json
+import re
 from contextlib import contextmanager
 from dataclasses import asdict, replace
 from datetime import UTC, date, datetime, timedelta
@@ -512,6 +513,14 @@ class Service:
                 raise Invalid("That login already belongs to someone in the family.")
             self.store.set_setting("screens", sorted(set(ha_user_ids)))
 
+    def set_reminder(self, actor: Actor, at: str | None) -> None:
+        """Choose when phones get the daily reminder, such as "17:30", or never."""
+        rules.need_parent(actor)
+        if at is not None and not re.fullmatch(r"([01]\d|2[0-3]):[0-5]\d", at):
+            raise Invalid("Choose a time.")
+        with self.store.writing():
+            self.store.set_setting("reminder", at)
+
     def save_member(
         self, actor: Actor, member_id: int | None = None, points: int = 0, **values: Any
     ) -> int:
@@ -520,6 +529,8 @@ class Service:
         _known(values, ("name", "role", "color", "avatar", "ha_user_id", "notify"))
         if member_id is None or "name" in values:
             values["name"] = _text(values.get("name"), "The name", 60)
+        if values.get("notify") is not None:
+            _text(values["notify"], "The phone", 100)
         login = values.get("ha_user_id")
         with self._act(actor, "start" if member_id is None else "save_member") as action:
             members = self.store.members()
@@ -795,6 +806,12 @@ class Service:
                 if m.ha_user_id and not m.archived
             }
             return found | {login: Actor("screen") for login in self.store.setting("screens") or []}
+
+    def reach(self) -> tuple[tuple[Member, ...], str | None]:
+        """Return the people notifications can go to, and when the daily reminder is."""
+        with self.store.reading():
+            people = tuple(m for m in self.store.members().values() if not m.archived)
+            return people, self.store.setting("reminder")
 
     def describe(self, action_id: int) -> dict[str, Any] | None:
         """Return an action in words that events and notifications can use."""

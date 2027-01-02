@@ -11,14 +11,17 @@ import logging
 from collections.abc import Callable
 from dataclasses import dataclass
 from functools import partial
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import CALLBACK_TYPE, HomeAssistant, callback
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator
 
 from .const import DOMAIN
-from .core import SYSTEM, Actor, ByName, Service, Store
+from .core import SYSTEM, Actor, ByName, Member, Service, Store
+
+if TYPE_CHECKING:
+    from .phones import Phones
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -31,6 +34,8 @@ class Snapshot:
 
     board: dict[str, Any]
     logins: dict[str, Actor]
+    people: tuple[Member, ...]
+    reminder: str | None
 
     @property
     def kids(self) -> dict[int, dict[str, Any]]:
@@ -49,6 +54,7 @@ class Hub(DataUpdateCoordinator[Snapshot]):
         self.service = service
         self.names = ByName(service)
         self.stopped = False
+        self.phones: Phones | None = None
         self._one_at_a_time = asyncio.Lock()
         self._watchers: list[Callable[[dict[str, Any]], None]] = []
 
@@ -58,7 +64,7 @@ class Hub(DataUpdateCoordinator[Snapshot]):
         return self.service.store
 
     def _snapshot(self) -> Snapshot:
-        return Snapshot(self.service.board(SYSTEM), self.service.logins())
+        return Snapshot(self.service.board(SYSTEM), self.service.logins(), *self.service.reach())
 
     async def _async_update_data(self) -> Snapshot:
         async with self._one_at_a_time:  # so an older view can't replace a newer one

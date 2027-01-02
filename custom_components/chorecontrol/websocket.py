@@ -15,10 +15,11 @@ from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers import config_validation as cv
 
 from .const import DOMAIN
-from .core import CoreError, NotAllowed
+from .core import Conflict, CoreError, NotAllowed
 from .core.views import for_actor
 from .hub import Hub
 from .panel import screens_version
+from .phones import find_phones
 
 ID = vol.All(int, vol.Range(min=1))
 IDS = [ID]
@@ -86,6 +87,7 @@ ACTIONS: dict[str, dict[Any, Any]] = {
         vol.Required("delta"): int,
         vol.Required("reason"): str,
     },
+    "set_reminder": {vol.Required("at"): vol.Maybe(str)},
     "save_member": MEMBER,
     "archive_member": {vol.Required("member_id"): ID},
     "set_screens": {vol.Required("ha_user_ids"): [str]},
@@ -106,7 +108,7 @@ def async_setup(hass: HomeAssistant) -> None:
     """Register the commands."""
     for name, schema in ACTIONS.items():
         websocket_api.async_register_command(hass, _action(name, schema))
-    for command in (ws_subscribe, *READERS):
+    for command in (ws_subscribe, ws_test_phones, *READERS):
         websocket_api.async_register_command(hass, command)
 
 
@@ -170,6 +172,30 @@ def ws_subscribe(
     send()
 
 
+@websocket_api.websocket_command(
+    {vol.Required("type"): f"{DOMAIN}/test_phones", vol.Required("member_id"): ID}
+)
+@websocket_api.async_response
+async def ws_test_phones(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
+) -> None:
+    """Send someone a test notification."""
+    try:
+        hub = _hub(hass)
+        actor = hub.data.logins.get(connection.user.id)
+        if not actor or not actor.parent or not hub.phones:
+            raise NotAllowed("Only parents can do that.")
+        result = await hub.phones.async_test(msg["member_id"])
+        if result["failed"] or not result["sent"]:
+            failed = " and ".join(result["failed"]) or "a phone"
+            raise Conflict(
+                f"Couldn't reach {failed}. Open the Home Assistant app on it, and retry."
+            )
+        connection.send_result(msg["id"], None)
+    except CoreError as err:
+        connection.send_error(msg["id"], err.code, str(err))
+
+
 def _reader(
     name: str, schema: dict[Any, Any], read: Callable[[Hub, Any, dict[str, Any]], Any]
 ) -> Callable[..., None]:
@@ -187,6 +213,9 @@ def _reader(
             )
             if name == "household":
                 result["logins"] = await _logins(hass)
+                result["phones"] = [
+                    {"id": p.id, "name": p.name, "login": p.login} for p in find_phones(hass)
+                ]
         except CoreError as err:
             connection.send_error(msg["id"], err.code, str(err))
         else:

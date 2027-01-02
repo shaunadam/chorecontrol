@@ -12,6 +12,7 @@ from datetime import timedelta
 from pathlib import Path
 
 import pytest
+from homeassistant.setup import async_setup_component
 
 from custom_components.chorecontrol import panel
 from custom_components.chorecontrol.core import SYSTEM
@@ -600,3 +601,89 @@ async def test_only_parents_reach_the_setup_pages(family, open_page):
         await expect(column(page, "Emma")).to_be_visible()
         for name in ("New chore", "New reward", "Save chore", "Save reward", "Add a kid"):
             await expect(button(page, name)).to_have_count(0)
+
+
+async def test_notification_settings(family, open_page, add_phone):
+    phone = await add_phone("alex", "Pixel 9")
+    await add_phone("alex", "Tablet")
+    page = await open_page("alex", "phone", "/family")
+    section = column(page, "Notifications")
+    await section.scroll_into_view_if_needed()
+    await expect(section).to_contain_text("Pixel 9, Tablet")
+    await expect(section).to_contain_text("Sign in to the Home Assistant app on it as emma")
+    await shot(page, "notifications")
+    await fits(page)
+    await button(page, "Send Alex a test").click()
+    await expect(page.get_by_role("status")).to_contain_text("Sent.")
+    assert phone.showing["test"]["title"] == "It works!"
+    choice = section.get_by_role("combobox", name="Notifications for Alex")
+    await choice.select_option("Pixel 9")
+    await expect(page.get_by_role("status")).to_contain_text("Alex: saved")
+    await section.get_by_role("checkbox").check()
+    at = section.get_by_label("At", exact=True)
+    await at.fill("18:15")
+    await at.press("Tab")
+    await expect(page.get_by_role("status")).to_contain_text("Reminder saved")
+    data = family.hub.service.household(SYSTEM)
+    assert data["reminder"] == "18:15"
+    assert data["members"][0]["notify"]
+    assert page.problems == []
+
+
+@pytest.fixture
+async def open_card(family, open_page):
+    """Open a dashboard that holds our card, as someone."""
+    assert await async_setup_component(family.hass, "lovelace", {})
+    admin = await family.socket("alex")
+    board = {"url_path": "family-board", "title": "Family", "mode": "storage"}
+    assert (await admin.ask("lovelace/dashboards/create", **board))["success"]
+
+    async def go(who, size, dark=False, show="nav", **config):
+        page = await open_page(who, size, dark=dark, show=show)
+        card = {"type": "custom:chorecontrol-card", **config}
+        views = {"views": [{"title": "Home", "cards": [card]}]}
+        saved = await admin.ask("lovelace/config/save", url_path="family-board", config=views)
+        assert saved["success"]
+        base = page.url.split("/chorecontrol")[0]
+        await page.goto(f"{base}/family-board/0")
+        await expect(page.locator("chorecontrol-card h2")).to_be_visible(timeout=20_000)
+        return page
+
+    return go
+
+
+@pytest.mark.parametrize("size", ["phone", "laptop"])
+async def test_the_dashboard_card(family, open_card, size):
+    page = await open_card("alex", size, dark=size == "laptop")
+    emma = column(page, "Emma")
+    await expect(emma).to_contain_text("30 points")
+    await expect(emma).to_contain_text("0 of 2 done today")
+    await family.act("wall", "done", chore="Read for 20 minutes", kids=["Emma"])
+    await family.act("wall", "done", chore="Read for 20 minutes", kids=["Jack"])
+    await family.act("emma", "redeem", reward="Ice cream")
+    await expect(page.get_by_role("region", name="Waiting for you")).to_contain_text("Ice cream")
+    await shot(page, f"card-{size}")
+    await button(page, "Approve Ice cream, Emma").click()
+    await button(page, "Approve all 2 chores").click()
+    await expect(page.get_by_role("region", name="Waiting for you")).to_have_count(0)
+    await button(page, "Make bed: done by Emma").click()
+    await expect(emma).to_contain_text("All done for today!")
+    assert family.points("emma") == 17
+    await button(page, "Undo").click()
+    await expect(emma).to_contain_text("1 of 2 done today")
+    await button(page, "Open").click()
+    await expect(page.locator("chorecontrol-panel nav")).to_be_visible()
+
+
+async def test_the_card_for_everyone_else(family, open_card):
+    await family.act("wall", "done", chore="Read for 20 minutes", kids=["Jack"])
+    page = await open_card("emma", "phone")
+    await expect(button(page, "Make bed: done by Emma")).to_be_visible()
+    await expect(button(page, "Make bed: done by Jack")).to_have_count(0)
+    await expect(page.get_by_role("region", name="Waiting for you")).to_have_count(0)
+    page = await open_card("wall", "phone", kid="jack", chores=False)
+    await expect(column(page, "Jack")).to_contain_text("1 of 2 done today")
+    await expect(column(page, "Emma")).to_have_count(0)
+    await expect(button(page, "Make bed: done by Jack")).to_have_count(0)
+    page = await open_card("bob", "phone", show="h2")
+    await expect(page.get_by_text("This login isn't in the family yet")).to_be_visible()

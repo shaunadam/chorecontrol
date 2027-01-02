@@ -162,6 +162,8 @@ export interface Member {
   role: "parent" | "kid";
   color: string | null;
   ha_user_id: string | null;
+  /** A phone's id, "off", or nothing for every phone they have. */
+  notify: string | null;
   points: number;
   archived: boolean;
 }
@@ -174,6 +176,10 @@ export interface Household {
   holidays: { id: number; first: string; last: string }[];
   screens: string[];
   logins: { id: string; name: string | null }[];
+  /** Phones with the Home Assistant app, and whose login each one uses. */
+  phones: { id: string; name: string; login: string }[];
+  /** When the daily reminder is, such as "17:30". */
+  reminder: string | null;
 }
 
 export interface Entry {

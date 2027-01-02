@@ -83,6 +83,7 @@ async def test_the_wall_is_refused_every_parent_command_too(home):
         "save_member": {"name": "Me", "role": "parent"},
         "archive_member": {"member_id": 1},
         "set_screens": {"ha_user_ids": []},
+        "set_reminder": {"at": "17:30"},
         "save_chore": {"name": "Free"},
         "archive_chore": {"chore_id": 1},
         "pause_chore": {"chore_id": 1},

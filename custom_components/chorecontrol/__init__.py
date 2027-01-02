@@ -18,6 +18,7 @@ from .const import CONF_KIDS, CONF_LOGIN, CONF_PARENT, CONF_SCREENS, DATABASE, D
 from .core import SYSTEM, CoreError, Service, Store
 from .entity import device_key
 from .hub import ChoreControlEntry, Hub
+from .phones import Phones, memory
 
 CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
 
@@ -63,6 +64,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: ChoreControlEntry) -> bo
 
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     await panel.async_show(hass)
+    hub.phones = Phones(hass, entry, hub)
+    await hub.phones.async_start()
     return True
 
 
@@ -105,3 +108,4 @@ async def async_unload_entry(hass: HomeAssistant, entry: ChoreControlEntry) -> b
 async def async_remove_entry(hass: HomeAssistant, entry: ChoreControlEntry) -> None:  # noqa: ARG001
     """Take the page away. The database stays."""
     panel.async_remove(hass)
+    await memory(hass).async_remove()

@@ -297,6 +297,7 @@ def household(store: Store, today: date) -> dict[str, Any]:
             for r in store.rows("SELECT * FROM pause WHERE chore_id IS NULL ORDER BY first_day")
         ],
         "screens": store.setting("screens") or [],
+        "reminder": store.setting("reminder"),
     }
 
 
@@ -359,11 +360,29 @@ def describe(store: Store, action_id: int) -> dict[str, Any] | None:
             kids, points = [row["member_id"]], row["cost"]
             name = rewards[row["reward_id"]].name
         names = [members[k].name for k in kids]
-        items.append({"name": name, "kids": names, "points": points, "note": row.get("note")})
+        items.append(
+            {
+                "name": name,
+                "kids": names,
+                "kid_ids": kids,
+                "points": points,
+                "note": row.get("note"),
+                "thanks": row.get("thanks"),
+            }
+        )
     for entry in store.rows(
         "SELECT * FROM ledger WHERE action_id = ? AND kind = 'adjust'", (subject["id"],)
     ):
-        kid = members[entry["member_id"]].name
-        items.append({"name": entry["note"], "kids": [kid], "points": entry["delta"], "note": None})
+        kid = members[entry["member_id"]]
+        items.append(
+            {
+                "name": entry["note"],
+                "kids": [kid.name],
+                "kid_ids": [kid.id],
+                "points": entry["delta"],
+                "note": None,
+                "thanks": None,
+            }
+        )
     by = members[action["member_id"]].name if action["member_id"] else None
     return {"kind": action["kind"], "by": by, "role": action["role"], "items": items}

@@ -1,6 +1,6 @@
 # Trying 2.0 on your Home Assistant
 
-This is an early version. Everything but notifications is here.
+This is an early version, with everything that was planned for 2.0.
 
 Needs Home Assistant 2026.10 or newer.
 
@@ -33,6 +33,28 @@ If you only see **Chores** and **Rewards**, your login isn't linked to a parent.
 When a parent marks a chore done, it's approved straight away. Chores marked done on the wall, or by a kid, wait for you.
 
 Most messages have an **Undo** button. The **Undo** action, with nothing filled in, takes back the last thing you did.
+
+## Notifications
+
+There's nothing to set up if you use the Home Assistant app on your phone, signed in as yourself. When something needs an answer, each parent gets one notification per kid, 20 seconds after the last change. Hold it (iPhone) or expand it (Android) for the buttons:
+
+- **Approve**, or **Great job!**, which approves and leaves a thank-you on the wall.
+- **Redo**, where you can type what's left to do.
+- For rewards, **Approve** or **Not now**.
+
+An answer from either parent, anywhere, clears it from both phones. iPhones sometimes keep one until the app is next opened.
+
+Kids who have their own phone and login hear when something is approved, when a reward is theirs, and "almost there" when you send something back.
+
+Under **Family > Notifications**, you can send yourself a test, choose one phone or none, and turn on a daily reminder of what's left.
+
+## The dashboard card
+
+On any dashboard: **Edit > Add card > ChoreControl**. It shows what needs approving (to parents only) and each kid's chores and points. Set it to one kid by name if you like. If it isn't in the list, reload the page.
+
+## Automations
+
+See [AUTOMATIONS.md](AUTOMATIONS.md) for examples to copy.
 
 ## The wall
 
