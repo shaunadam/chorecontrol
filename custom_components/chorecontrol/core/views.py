@@ -7,7 +7,7 @@ Timing comes back as a code, and each screen chooses its own words: a parent see
 from __future__ import annotations
 
 import json
-from dataclasses import asdict
+from dataclasses import asdict, replace
 from datetime import date
 from itertools import islice
 from typing import TYPE_CHECKING, Any
@@ -52,6 +52,7 @@ def _item(item: OpenTurn, today: date) -> dict[str, Any]:
         "kids": list(chore.kids),
         "doers": list(item.turn.kids) if item.turn and item.redo else [],
         "points": chore.points,
+        "needs_approval": chore.needs_approval,
         "timing": timing(item, today),
         "due": item.due.isoformat() if item.due else None,
         "closes": item.closes.isoformat() if item.closes else None,
@@ -254,14 +255,35 @@ def for_actor(board: dict[str, Any], actor: Actor) -> dict[str, Any]:
     return board if actor.parent else {k: v for k, v in board.items() if k not in PARENTS_ONLY}
 
 
-def household(store: Store) -> dict[str, Any]:
+def _finished(chore: Chore, turns: Sequence[Turn], today: date) -> bool:
+    """Whether nothing more will ever come of a chore, such as a one-time one that's done."""
+    never = Pauses()  # a paused chore isn't finished
+    if any(t.state == WAITING for t in turns) or rules.open_turns(
+        replace(chore, archived=False), turns, never, today
+    ):
+        return False
+    schedule = chore.schedule
+    if not schedule.dated:
+        once = schedule.kind == "anytime" and schedule.gap is None and schedule.start <= today
+        return once or (schedule.until is not None and schedule.until < today)
+    done = {(t.period, t.slot) for t in turns if t.state != OPEN}
+    return not any(
+        (window.period, slot) not in done
+        for window in windows(schedule, never, today)
+        if window.due > today
+        for slot in rules.slots(chore)
+    )
+
+
+def household(store: Store, today: date) -> dict[str, Any]:
     """Return every definition, for the setup screens."""
-    balances = store.balances()
+    balances, recent = store.balances(), store.recent_turns()
     chores = []
     for chore in store.chores().values():
         row = asdict(chore)
         row["schedule"] = chore.schedule.to_dict()
         row["since"] = chore.since.isoformat()
+        row["finished"] = _finished(chore, recent.get(chore.id, []), today)
         row["paused"] = bool(
             store.one("SELECT 1 FROM pause WHERE chore_id = ? AND last_day IS NULL", (chore.id,))
         )
@@ -276,6 +298,43 @@ def household(store: Store) -> dict[str, Any]:
         ],
         "screens": store.setting("screens") or [],
     }
+
+
+def history(store: Store, kid: int, before: int | None, count: int) -> dict[str, Any]:
+    """Return a kid's points coming and going, newest first, with the total after each.
+
+    What was undone isn't listed: it and its undoing cancel out.
+    """
+    chores, rewards, members = store.chores(), store.rewards(), store.members()
+    redeemed = {r.id: rewards[r.reward_id].name for r in store.redemptions()}
+    done = {r[0]: chores[r[1]].name for r in store.rows("SELECT id, chore_id FROM turn")}
+    total, out = 0, []
+    for r in store.rows(
+        """SELECT ledger.*, action.day, action.role, action.member_id AS actor
+        FROM ledger JOIN action ON action.id = ledger.action_id
+        WHERE ledger.member_id = ? AND ledger.kind != 'undo' AND action.undone_by IS NULL
+        ORDER BY ledger.id""",
+        (kid,),
+    ):
+        total += r["delta"]
+        name = r["note"]
+        if r["kind"] == "chore":
+            name = done.get(r["turn_id"])
+        elif r["kind"] in ("reward", "refund"):
+            name = redeemed.get(r["redemption_id"])
+        out.append(
+            {
+                "id": r["id"],
+                "day": r["day"],
+                "kind": r["kind"],
+                "name": name,
+                "delta": r["delta"],
+                "total": total,
+                "by": members[r["actor"]].name if r["actor"] else None,
+            }
+        )
+    found = [e for e in reversed(out) if before is None or e["id"] < before]
+    return {"entries": found[:count], "more": len(found) > count}
 
 
 def describe(store: Store, action_id: int) -> dict[str, Any] | None:

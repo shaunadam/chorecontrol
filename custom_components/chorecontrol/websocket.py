@@ -106,7 +106,7 @@ def async_setup(hass: HomeAssistant) -> None:
     """Register the commands."""
     for name, schema in ACTIONS.items():
         websocket_api.async_register_command(hass, _action(name, schema))
-    for command in (ws_subscribe, ws_rewards, ws_upcoming, ws_preview, ws_household, ws_export):
+    for command in (ws_subscribe, *READERS):
         websocket_api.async_register_command(hass, command)
 
 
@@ -214,3 +214,9 @@ ws_preview = _reader(
 )
 ws_household = _reader("household", {}, lambda hub, actor, _msg: hub.service.household(actor))
 ws_export = _reader("export", {}, lambda hub, actor, _msg: hub.service.export(actor))
+ws_history = _reader(
+    "history",
+    {vol.Required("kid"): ID, vol.Optional("before"): ID},
+    lambda hub, actor, msg: hub.service.history(actor, msg["kid"], msg.get("before")),
+)
+READERS = (ws_rewards, ws_upcoming, ws_preview, ws_household, ws_export, ws_history)

@@ -14,6 +14,7 @@ from pathlib import Path
 import pytest
 
 from custom_components.chorecontrol import panel
+from custom_components.chorecontrol.core import SYSTEM
 
 playwright = pytest.importorskip("playwright.async_api")
 expect = playwright.expect
@@ -71,11 +72,16 @@ async def family(home):
 
 
 @pytest.fixture
-def open_page(family, browser):
+def open_page(family, open_empty):
+    """Open ChoreControl as someone, at one of the sizes, with the family's chores."""
+    return open_empty
+
+
+@pytest.fixture
+def open_empty(home, browser):
     """Open ChoreControl as someone, at one of the sizes."""
 
     async def go(who: str, size: str, path: str = "", dark: bool = False, show: str = "nav"):
-        home = family
         with home.clock.real():
             auth = home.hass.auth
             refresh = await auth.async_create_refresh_token(home.users[who], "http://test/")
@@ -249,7 +255,7 @@ async def test_a_parents_day(family, open_page, size):
     assert family.points("emma") == 30 + 20 + 5 - 20
     assert page.problems == []
 
-    await page.get_by_role("button", name="Chores", exact=True).click()
+    await page.get_by_role("button", name="See the wall").click()
     await expect(column(page, "Cal")).to_contain_text("Great job! for: Garage")
     await shot(page, f"wall-{size}")
     await fits(page)
@@ -318,6 +324,11 @@ async def test_after_dark(family, open_page):
     background = await column(page, "Emma").evaluate("e => getComputedStyle(e).backgroundColor")
     assert background == "rgb(53, 27, 19)"
 
+    page = await open_page("alex", "phone", "/chores/new", dark=True)
+    await button(page, "Clean your room").click()
+    await expect(button(page, "Saturday")).to_be_visible()
+    await shot(page, "chore-dark")
+
 
 async def test_a_new_version_reloads_open_screens(family, open_page):
     page = await open_page("wall", "wall")
@@ -350,3 +361,242 @@ async def test_a_way_out_when_the_sidebar_is_hidden(family, open_page):
     await page.get_by_role("button", name="Menu", exact=True).click()
     await expect(page.get_by_text("To-do lists")).to_be_visible()
     await shot(page, "menu")
+
+
+def button(page, name):
+    return page.get_by_role("button", name=name, exact=True)
+
+
+@pytest.mark.parametrize("size", ["phone", "laptop"])
+async def test_making_a_chore(family, open_page, size):
+    page = await open_page("alex", size)
+    await button(page, "Chores").click()
+    await shot(page, f"chores-{size}")
+    await fits(page)
+    await button(page, "New chore").click()
+    plan = page.get_by_role("complementary", name="What this will do")
+    await button(page, "Save chore").click()
+    await expect(plan.get_by_role("alert")).to_have_text("Give it a name to save it.")
+
+    await button(page, "Take out the trash").click()  # from the ideas
+    await expect(plan).to_contain_text("Emma, Jack and Cal take turns, every Monday. 5 points.")
+    await expect(plan.get_by_role("listitem")).to_have_count(6)
+    await expect(plan.get_by_role("listitem").nth(1)).to_contain_text("Jan 11")
+    await expect(plan.get_by_role("listitem").nth(1)).to_contain_text("Jack")
+    await button(page, "Move the first to the end").click()
+    await button(page, "Thursday").click()
+    await button(page, "Monday").click()
+    await expect(plan.get_by_role("listitem").first).to_contain_text("Thu, Jan 7")
+    await expect(plan.get_by_role("listitem").first).to_contain_text("Jack")
+    # Typed, because Home Assistant has single-letter shortcuts.
+    name = page.get_by_role("textbox", name="What")
+    await name.click()
+    await name.press("ControlOrMeta+a")
+    await name.press_sequentially("Recycling, every bin")
+    await page.get_by_text("More options").click()
+    await page.get_by_role("combobox", name="Keep it open").select_option("2 days more")
+    await page.get_by_role("textbox", name="Notes for the kids").fill("Blue bins")
+    await button(page, "recycle").click()
+    await shot(page, f"chore-{size}")
+    await fits(page)
+    await button(page, "Save chore").click()
+    await expect(page.get_by_role("status")).to_contain_text("Recycling, every bin added")
+    await expect(button(page, "Edit Recycling, every bin")).to_be_visible()
+
+    house = family.hub.service.household(SYSTEM)
+    made = house["chores"][-1]
+    emma, jack, cal = family.family.values()
+    want = ("turns", (jack, cal, emma), 5, "Blue bins", "mdi:recycle", True)
+    keys = ("who", "kids", "points", "description", "icon", "needs_approval")
+    assert tuple(made[k] for k in keys) == want
+    assert (made["schedule"]["weekdays"], made["schedule"]["late"]) == ([3], 2)
+    assert page.problems == []
+
+
+async def test_every_kind_of_schedule_survives_the_form(family, open_page):
+    """Opening a chore and saving it again must not change it."""
+    hub, emma = family.hub, family.family["Emma"]
+    today = hub.service.today
+    start = today.isoformat()
+    kinds = {
+        "daily": {"kind": "repeat", "every": 3},
+        "weekly": {"kind": "repeat", "unit": "week", "every": 2, "weekdays": [1, 4], "late": 5},
+        "monthly": {"kind": "repeat", "unit": "month", "month_day": 31, "early": 4},
+        "last day": {"kind": "repeat", "unit": "month", "month_day": -1},
+        "first friday": {"kind": "repeat", "unit": "month", "nth": 1, "nth_weekday": 4},
+        "ending": {"kind": "repeat", "until": (today + timedelta(40)).isoformat()},
+        "once": {"kind": "once", "start": (today + timedelta(9)).isoformat(), "late": None},
+        "after": {"kind": "after", "gap": 45},
+        "anytime": {"kind": "anytime", "gap": 0},
+        "anytime once": {"kind": "anytime"},
+    }
+    for name, when in kinds.items():
+        await hub.async_act(
+            None,
+            hub.service.save_chore,
+            name=name,
+            who="each",
+            kids=[emma],
+            points=3,
+            schedule={"start": start, **when},
+            auto_approve_days=5,
+        )
+    before = hub.service.household(SYSTEM)["chores"]
+    page = await open_page("alex", "laptop", "/chores")
+    for name in kinds:
+        await button(page, f"Edit {name}").click()
+        await expect(page.get_by_role("complementary")).to_contain_text(name)
+        await button(page, "Save changes").click()
+        await expect(page.get_by_role("status")).to_contain_text(f"{name} saved")
+    assert hub.service.household(SYSTEM)["chores"] == before
+
+
+async def test_looking_after_chores(family, open_page):
+    page, wall = await open_page("alex", "phone", "/chores"), await open_page("wall", "wall")
+    status = page.get_by_role("status")
+    beds = wall.get_by_role("button", name="Make bed: done by")
+    await expect(beds).to_have_count(3)
+    await button(page, "Pause Make bed").click()
+    await expect(beds).to_have_count(0)
+    await expect(page.get_by_text("Make bed (paused)")).to_be_visible()
+    await button(page, "Resume Make bed").click()
+    await expect(beds).to_have_count(3)
+    await button(page, "Delete Make bed").click()
+    await expect(beds).to_have_count(0)
+    await status.get_by_role("button", name="Undo").click()
+    await expect(beds).to_have_count(3)
+    await button(page, "Edit Make bed").click()
+    await button(page, "✓ Cal").click()
+    await button(page, "20").click()
+    await button(page, "Save changes").click()
+    await expect(beds).to_have_count(2)
+    await expect(column(wall, "Emma")).to_contain_text("20 points")
+    await page.go_back()
+    await expect(button(page, "Edit Make bed")).to_be_visible()
+
+
+async def test_what_a_parent_can_do_about_todays_chores(family, open_page):
+    page = await open_page("alex", "phone")
+    status = page.get_by_role("status")
+    grabs, emma = column(page, "Up for grabs"), column(page, "Emma")
+    await grabs.get_by_role("button", name="Empty the dishwasher").click()
+    await shot(page, "today-choices")
+    await fits(page)
+    await button(page, "Give to Emma").click()
+    await expect(status).to_contain_text("Empty the dishwasher is Emma's this time")
+    await emma.get_by_role("button", name="Empty the dishwasher").click()
+    await button(page, "Skip this time").click()
+    await expect(emma).not_to_contain_text("dishwasher")
+    await status.get_by_role("button", name="Undo").click()
+    await expect(emma).to_contain_text("dishwasher")
+    await emma.get_by_role("button", name="Read for 20 minutes").click()
+    await button(page, "Emma did it").click()
+    await expect(status).to_contain_text("Done and approved, because you're a parent. +5 for Emma")
+    assert family.points("emma") == 35
+    await button(page, "See the wall").click()
+    await page.get_by_role("button", name="Read for 20 minutes: done by Jack").click()
+    await expect(status).to_contain_text("Done and approved, because you're a parent. +5 for Jack")
+    await page.get_by_role("button", name="Make bed: done by Jack").click()
+    await expect(status).to_contain_text("Nice one, Jack! +2")  # nobody checks that one
+
+
+@pytest.mark.parametrize("size", ["phone", "laptop"])
+async def test_rewards_are_made_changed_and_removed(family, open_page, size):
+    page = await open_page("alex", size, "/rewards")
+    await shot(page, f"rewards-{size}")
+    await fits(page)
+    await button(page, "New reward").click()
+    await button(page, "Choose dinner").click()
+    await page.get_by_role("spinbutton", name="Cost").fill("45")
+    await page.get_by_text("More options").click()
+    await page.get_by_role("combobox", name="Most per kid").select_option("2")
+    await shot(page, f"reward-{size}")
+    await fits(page)
+    await button(page, "Save reward").click()
+    row = page.get_by_text("45 points · each kid once every 7 days · 2 per kid")
+    await expect(row).to_be_visible()
+    await button(page, "Edit Choose dinner").click()
+    await button(page, "50").click()
+    await button(page, "Save changes").click()
+    await expect(page.get_by_text("50 points · each kid once every 7 days")).to_be_visible()
+    await button(page, "Delete Ice cream").click()
+    await expect(button(page, "Edit Ice cream")).to_have_count(0)
+    await page.get_by_text("Deleted (1)").click()
+    await button(page, "Bring back Ice cream").click()
+    await expect(button(page, "Edit Ice cream")).to_be_visible()
+    assert page.problems == []
+
+
+@pytest.mark.parametrize("size", ["phone", "laptop"])
+async def test_the_family_page(family, open_page, size):
+    page = await open_page("alex", size, "/family")
+    status = page.get_by_role("status")
+    await shot(page, f"family-{size}")
+    await fits(page)
+    await button(page, "Add a kid").click()
+    await page.get_by_role("textbox", name="Name").fill("Dee")
+    await page.get_by_role("spinbutton", name="Starting points").fill("40")
+    await button(page, "purple").click()
+    await button(page, "Add").first.click()
+    await expect(status).to_contain_text("Dee added")
+    assert family.points("dee") == 40
+
+    await button(page, "Points: Dee").click()
+    await button(page, "Great attitude").click()
+    await button(page, "Add").first.click()
+    await expect(status).to_contain_text("5 points for Dee")
+    await button(page, "History: Dee").click()
+    entries = page.get_by_role("list", name="Points history").get_by_role("listitem")
+    await expect(entries.first).to_contain_text("Great attitude")
+    await expect(entries.first).to_contain_text("+5 = 45")
+    await expect(entries.last).to_contain_text("Starting points")
+    await shot(page, f"family-history-{size}")
+    await status.get_by_role("button", name="Undo").click()
+    await expect(entries).to_have_count(1)
+
+    await button(page, "Edit: Dee").click()
+    await page.get_by_role("combobox", name="Login").select_option("bob")
+    await shot(page, f"family-edit-{size}")
+    await fits(page)
+    await button(page, "Save").click()
+    await expect(page.get_by_text("Signs in as bob")).to_be_visible()
+    await button(page, "Edit: Dee").click()
+    await button(page, "Remove from the family").click()
+    await button(page, "Yes, remove").click()
+    await expect(button(page, "Edit: Dee")).to_have_count(0)
+    assert page.problems == []
+
+
+async def test_days_off_and_shared_screens(family, open_page):
+    page, wall = await open_page("alex", "phone", "/family"), await open_page("wall", "wall")
+    today = family.hub.service.today
+    await page.get_by_label("First day").fill(today.isoformat())
+    await page.get_by_label("Last day").fill((today + timedelta(3)).isoformat())
+    await button(page, "Add").click()
+    await expect(column(wall, "Emma")).to_contain_text("Day off!")
+    await button(page, "End now").click()
+    await expect(column(wall, "Emma")).to_contain_text("Make bed")
+
+    await page.get_by_role("checkbox", name="wall").uncheck()
+    await expect(wall.get_by_text("This login isn't in the family yet")).to_be_visible()
+    await page.get_by_role("checkbox", name="wall").check()
+    await expect(column(wall, "Emma")).to_be_visible(timeout=40_000)
+
+
+async def test_a_first_evening(home, open_empty):
+    """No chores yet: the page says where to begin."""
+    page = await open_empty("alex", "phone")
+    await button(page, "Add a chore").click()
+    await button(page, "Make your bed").click()
+    await button(page, "Save chore").click()
+    await expect(page.get_by_role("status")).to_contain_text("Make your bed added")
+    await button(page, "Today").click()
+    await expect(column(page, "Emma")).to_contain_text("Make your bed")
+
+
+async def test_only_parents_reach_the_setup_pages(family, open_page):
+    for who, path in (("wall", "/chores/new"), ("emma", "/rewards/new"), ("wall", "/family")):
+        page = await open_page(who, "phone", path)
+        await expect(column(page, "Emma")).to_be_visible()
+        for name in ("New chore", "New reward", "Save chore", "Save reward", "Add a kid"):
+            await expect(button(page, name)).to_have_count(0)

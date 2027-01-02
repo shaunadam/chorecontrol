@@ -16,6 +16,7 @@ export interface Item extends Key {
   kids: number[];
   doers: number[];
   points: number;
+  needs_approval: boolean;
   timing: Timing;
   due: string | null;
   note: string | null;
@@ -114,6 +115,80 @@ export interface Hass {
   dockedSidebar?: string;
 }
 
+/** See Schedule in core/schedule.py. Monday is 0, and -1 means last. */
+export interface Schedule {
+  kind: "once" | "repeat" | "after" | "anytime";
+  start: string;
+  until: string | null;
+  unit: "day" | "week" | "month";
+  every: number;
+  weekdays: number[];
+  month_day: number | null;
+  nth: number | null;
+  nth_weekday: number | null;
+  gap: number | null;
+  early: number;
+  late: number | null;
+}
+
+export interface Chore {
+  id: number;
+  name: string;
+  description: string;
+  icon: string | null;
+  who: Item["who"];
+  kids: number[];
+  schedule: Schedule;
+  points: number;
+  needs_approval: boolean;
+  auto_approve_days: number | null;
+  bonus: boolean;
+  archived: boolean;
+  paused: boolean;
+  finished: boolean;
+}
+
+export interface FullReward extends Reward {
+  cooldown_days: number;
+  max_per_kid: number | null;
+  max_total: number | null;
+  needs_approval: boolean;
+  archived: boolean;
+}
+
+export interface Member {
+  id: number;
+  name: string;
+  role: "parent" | "kid";
+  color: string | null;
+  ha_user_id: string | null;
+  points: number;
+  archived: boolean;
+}
+
+/** Everything a parent can change. */
+export interface Household {
+  members: Member[];
+  chores: Chore[];
+  rewards: FullReward[];
+  holidays: { id: number; first: string; last: string }[];
+  screens: string[];
+  logins: { id: string; name: string | null }[];
+}
+
+export interface Entry {
+  id: number;
+  day: string;
+  kind: "chore" | "reward" | "refund" | "adjust" | "start";
+  name: string | null;
+  delta: number;
+  total: number;
+  by: string | null;
+}
+
+/** Ask for something without changing anything. */
+export type Read = <T>(command: string, data?: Record<string, unknown>) => Promise<T>;
+
 /** Do something, then say so. Resolves to whether it worked. */
 export type Act = (
   command: string,
@@ -122,9 +197,12 @@ export type Act = (
   after?: After,
 ) => Promise<boolean>;
 
+/** What an action gives back: its number, or the number of what was saved. */
+export type Result = { action?: number; turn?: number } | number | null;
+
 export interface After {
   /** Buttons offered beside the message. */
-  offer?: { label: string; run: (result: { turn?: number }) => void }[];
+  offer?: { label: string; run: (result: Result) => void }[];
   /** Said instead once the board has changed. */
   then?: () => string | null;
 }

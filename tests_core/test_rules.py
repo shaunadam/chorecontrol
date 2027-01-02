@@ -100,6 +100,7 @@ PARENT_ONLY = [
     lambda f, a, t: f.app.redo(a, t),
     lambda f, a, t: f.app.thank(a, t, "Hi"),
     lambda f, a, _: f.app.adjust(a, f.emma, 9999, "Please"),
+    lambda f, a, _: f.app.history(a, f.emma),
     lambda f, a, _: f.app.save_chore(a, name="Free points"),
     lambda f, a, _: f.app.archive_chore(a, 1),
     lambda f, a, _: f.app.pause_chore(a, 1),

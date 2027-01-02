@@ -5,7 +5,7 @@ import { customElement, property, state } from "lit/decorators.js";
 import { repeat } from "lit/directives/repeat.js";
 import { shared } from "./styles";
 import type { Act, Board, Item, Key, Kid, Me, Turn } from "./types";
-import { colorOf, nameOf, namesOf, points, when } from "./words";
+import { approvedByYou, colorOf, nameOf, namesOf, points, when } from "./words";
 
 const same = (a: Key, b: Key) =>
   a.chore_id === b.chore_id && a.period === b.period && a.slot === b.slot;
@@ -41,11 +41,13 @@ export class Wall extends LitElement {
       `Nice one, ${names}! +${item.points}${each}`,
       {
         then: () => {
+          const parents = this.me.role === "parent" && item.needs_approval;
           const turn = this.board.kids.flatMap((k) => k.done).find((t) => same(t, item));
           const finished = this.board.kids.filter(
             (k) => turnKids.includes(k.id) && k.total > 0 && !k.todo.length && !item.bonus,
           );
           if (finished.length && item.timing !== "early") this.celebrate();
+          if (parents) return approvedByYou(names, item.points, each);
           if (!turn || turn.state !== "waiting") return null;
           return `Nice one, ${names}! +${item.points}${each} once a parent has seen it`;
         },

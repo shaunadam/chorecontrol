@@ -36,6 +36,7 @@ export const shared = css`
     background: var(--field);
     border-radius: 12px;
     min-height: 44px;
+    min-width: 44px;
     padding: 6px 14px;
     font-weight: 600;
   }
@@ -56,7 +57,8 @@ export const shared = css`
   }
   ha-icon {
     --mdc-icon-size: 1.25em;
-    vertical-align: -0.2em;
+    vertical-align: middle;
+    margin-top: -0.15em;
     margin-right: 0.35em;
   }
   .coral {

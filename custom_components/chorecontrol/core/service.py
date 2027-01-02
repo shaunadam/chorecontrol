@@ -775,7 +775,16 @@ class Service:
         """Return everything a parent can change, archived things included."""
         rules.need_parent(actor)
         with self.store.reading():
-            return views.household(self.store)
+            return views.household(self.store, self.today)
+
+    def history(
+        self, actor: Actor, kid: int, before: int | None = None, count: int = 30
+    ) -> dict[str, Any]:
+        """Return how a kid's points came and went, newest first, a page at a time."""
+        rules.need_parent(actor)
+        with self.store.reading():
+            self._kid(kid)
+            return views.history(self.store, kid, before, count)
 
     def logins(self) -> dict[str, Actor]:
         """Return who each linked Home Assistant user is."""

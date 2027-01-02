@@ -2,15 +2,21 @@
 
 import { LitElement, css, html, nothing } from "lit";
 import { customElement, property, state } from "lit/decorators.js";
+import "./chores";
+import "./family";
 import { Live, type Status } from "./live";
+import "./rewards";
 import { shared } from "./styles";
 import "./today";
-import type { Act, After, Board, Hass, Me } from "./types";
+import type { Act, After, Board, Hass, Household, Me, Read, Result } from "./types";
 import "./wall";
 import type { Wall } from "./wall";
 import { show } from "./words";
 
-type View = "today" | "chores" | "rewards";
+type View = "today" | "chores" | "rewards" | "family" | "wall" | "wall-rewards";
+
+const PARENT: View[] = ["today", "chores", "rewards", "family", "wall", "wall-rewards"];
+const SETUP: View[] = ["chores", "rewards", "family"];
 
 const TOAST = 12_000;
 const IDLE = 90_000;
@@ -34,12 +40,14 @@ export class Panel extends LitElement {
   @state() private status: Status = "starting";
   @state() private board: Board | null = null;
   @state() private me: Me | null = null;
+  @state() private house: Household | null = null;
   @state() private busy: ReadonlySet<string> = new Set();
   @state() private toast: Toast | null = null;
   @state() private party = 0;
   @state() private dark = false;
   @state() private noSidebar = false;
   private live?: Live;
+  private asking = 0;
   private _hass?: Hass;
   private hide?: number;
   private idle?: number;
@@ -79,6 +87,7 @@ export class Panel extends LitElement {
       if (update?.board) {
         this.board = update.board;
         this.me = update.me;
+        if (this.setup) void this.fetch();
       }
       if (status === "stranger") this.board = this.me = null;
     });
@@ -89,38 +98,64 @@ export class Panel extends LitElement {
     clearTimeout(this.idle);
     this.idle = window.setTimeout(() => {
       if (this.me?.role !== "screen") return;
-      if (this.view !== "chores") this.go("chores");
+      if (this.view !== "chores") this.go("chores", true);
       this.renderRoot.querySelector<Wall>("chorecontrol-wall")?.rest();
       this.scrollTo({ top: 0 });
     }, IDLE);
   };
 
   private get view(): View {
-    const path = this.route?.path.replace("/", "");
-    if (path === "chores" || path === "rewards") return path;
-    return this.me?.role === "parent" ? "today" : "chores";
+    const view = this.path[0] as View;
+    if (this.me?.role === "parent") return PARENT.includes(view) ? view : "today";
+    return view === "rewards" ? "rewards" : "chores";
   }
 
-  private go(view: View): void {
-    const prefix = this.route?.prefix ?? "/chorecontrol";
-    history.replaceState(null, "", `${prefix}/${view}`);
-    window.dispatchEvent(new CustomEvent("location-changed", { detail: { replace: true } }));
+  private get path(): string[] {
+    return (this.route?.path ?? "").split("/").filter(Boolean);
+  }
+
+  /** Whether a page that changes the household is showing. */
+  private get setup(): boolean {
+    return this.me?.role === "parent" && SETUP.includes(this.view);
+  }
+
+  private go(path: string, replace = this.me?.role !== "parent"): void {
+    const url = `${this.route?.prefix ?? "/chorecontrol"}/${path}`;
+    if (replace) history.replaceState(null, "", url);
+    else history.pushState(null, "", url);
+    window.dispatchEvent(new CustomEvent("location-changed", { detail: { replace } }));
     this.scrollTo({ top: 0 });
   }
+
+  protected willUpdate(changed: Map<string, unknown>): void {
+    if (changed.has("route") && this.setup && !this.house) void this.fetch();
+  }
+
+  /** Everything a parent can change, read again after every change. */
+  private async fetch(): Promise<void> {
+    const asking = ++this.asking;
+    try {
+      const house = await this.read<Household>("household");
+      if (asking === this.asking) this.house = house;
+    } catch {
+      // The next update, or the next visit, asks again.
+    }
+  }
+
+  private read: Read = (command, data = {}) =>
+    this._hass!.connection.sendMessagePromise({ type: `chorecontrol/${command}`, ...data });
 
   private act: Act = async (command, data, say, after?: After) => {
     if (this.busy.has(command)) return false;
     this.busy = new Set([...this.busy, command]);
     try {
-      const result = await this._hass!.connection.sendMessagePromise<{
-        action?: number;
-        turn?: number;
-      } | null>({ type: `chorecontrol/${command}`, ...data });
+      const result = await this.read<Result>(command, data);
+      if (this.setup) await this.fetch();
       await this.updateComplete; // the new board arrives just before the answer
       this.tell({
         words: after?.then?.() ?? say,
-        undo: result?.action,
-        offer: after?.offer?.map(({ label, run }) => ({ label, run: () => run(result ?? {}) })),
+        undo: typeof result === "object" ? result?.action : undefined,
+        offer: after?.offer?.map(({ label, run }) => ({ label, run: () => run(result) })),
       });
       return true;
     } catch (err) {
@@ -158,7 +193,12 @@ export class Panel extends LitElement {
   };
 
   render() {
-    return html`<div class="all" style="color-scheme:${this.dark ? "dark" : "light"}">
+    return html`<div
+      class="all"
+      style="color-scheme:${this.dark ? "dark" : "light"}"
+      @go=${(e: CustomEvent<{ path: string; replace: boolean }>) =>
+        this.go(e.detail.path, e.detail.replace)}
+    >
       ${this.header()} ${this.body()}
       ${
         this.party && !matchMedia("(prefers-reduced-motion: reduce)").matches
@@ -198,6 +238,7 @@ export class Panel extends LitElement {
     const parent = this.me?.role === "parent";
     const waiting =
       (this.board?.chores_to_check?.length ?? 0) + (this.board?.rewards_to_ok?.length ?? 0);
+    const wall = this.view === "wall" || this.view === "wall-rewards";
     const tab = (view: View, label: string) =>
       html`<button
         aria-current=${this.view === view ? "page" : nothing}
@@ -231,7 +272,12 @@ export class Panel extends LitElement {
         this.board
           ? html`<nav aria-label="Screens">
               ${parent ? tab("today", waiting ? `Today (${waiting})` : "Today") : nothing}
-              ${tab("chores", "Chores")} ${tab("rewards", "Rewards")}
+              ${
+                wall
+                  ? [tab("wall", "Wall"), tab("wall-rewards", "Wall rewards")]
+                  : [tab("chores", "Chores"), tab("rewards", "Rewards")]
+              }
+              ${parent && !wall ? tab("family", "Family") : nothing}
             </nav>`
           : nothing
       }
@@ -256,8 +302,10 @@ export class Panel extends LitElement {
       </div>`;
     const { board, me } = this;
     if (!board || !me) return html`<div class="note"><p>One moment…</p></div>`;
+    if (this.setup)
+      return html`<main ?inert=${this.status !== "online"}>${this.manage(board, me)}</main>`;
     const inside =
-      this.view === "today" && me.role === "parent"
+      this.view === "today"
         ? html`<chorecontrol-today
             .board=${board}
             .act=${this.act}
@@ -268,10 +316,40 @@ export class Panel extends LitElement {
             .me=${me}
             .act=${this.act}
             .busy=${this.busy}
-            .tab=${this.view === "rewards" ? "rewards" : "chores"}
+            .tab=${this.view.endsWith("rewards") ? "rewards" : "chores"}
             @celebrate=${this.celebrate}
           ></chorecontrol-wall>`;
     return html`<main ?inert=${this.status !== "online"}>${inside}</main>`;
+  }
+
+  private manage(board: Board, me: Me) {
+    const { house, act, read, busy } = this;
+    if (!house) return html`<div class="note"><p>One moment…</p></div>`;
+    const open = this.path[1] ?? "";
+    if (this.view === "chores")
+      return html`<chorecontrol-chores
+        .board=${board}
+        .house=${house}
+        .act=${act}
+        .read=${read}
+        .busy=${busy}
+        .open=${open}
+      ></chorecontrol-chores>`;
+    if (this.view === "rewards")
+      return html`<chorecontrol-rewards
+        .house=${house}
+        .act=${act}
+        .busy=${busy}
+        .open=${open}
+      ></chorecontrol-rewards>`;
+    return html`<chorecontrol-family
+      .board=${board}
+      .house=${house}
+      .me=${me}
+      .act=${act}
+      .read=${read}
+      .busy=${busy}
+    ></chorecontrol-family>`;
   }
 
   static styles = [
@@ -309,6 +387,16 @@ export class Panel extends LitElement {
       nav {
         display: flex;
         gap: 6px;
+      }
+      @media (max-width: 480px) {
+        nav {
+          flex: 1 1 100%;
+        }
+        nav button {
+          flex: 1 1 auto;
+          padding: 6px 4px;
+          font-size: 15px;
+        }
       }
       nav [aria-current] {
         background: light-dark(#1d1b22, #f4f1ec);

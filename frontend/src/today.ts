@@ -3,9 +3,10 @@
 import { LitElement, css, html, nothing } from "lit";
 import { customElement, property, state } from "lit/decorators.js";
 import { repeat } from "lit/directives/repeat.js";
+import { go } from "./forms";
 import { shared } from "./styles";
 import type { Act, Ask, Board, Item, Kid, Turn } from "./types";
-import { colorOf, daysFrom, nameOf, namesOf, points, show, when } from "./words";
+import { approvedByYou, colorOf, daysFrom, nameOf, namesOf, points, show, when } from "./words";
 
 const NOTES = ["Nearly, have another look", "One bit was missed", "Please put things away too"];
 /** A correction only stands until the kids themselves say something new. */
@@ -19,6 +20,8 @@ export class Today extends LitElement {
   @property({ attribute: false }) busy!: ReadonlySet<string>;
   /** The chore being sent back, while its note is chosen. */
   @state() private redoing: number | null = null;
+  /** The chore whose buttons are showing. */
+  @state() private opened = "";
   /** Corrections to who did a shared chore. */
   @state() private doers: Record<string, number[]> = {};
 
@@ -32,7 +35,12 @@ export class Today extends LitElement {
               ${chores.length ? this.toCheck(chores) : nothing}
               ${rewards.length ? this.toOk(rewards) : nothing}
             </div>`
-          : html`<p class="calm">Nothing is waiting for you.</p>`
+          : this.empty && !this.board.holiday
+            ? html`<div class="calm btns">
+                <p>Nothing to do yet.</p>
+                <button class="first" @click=${() => go(this, "chores/new")}>Add a chore</button>
+              </div>`
+            : html`<p class="calm">Nothing is waiting for you.</p>`
       }
       ${this.board.holiday ? html`<p class="calm">It's a day off. Regular chores are paused.</p>` : nothing}
       <div class="duo">
@@ -42,6 +50,10 @@ export class Today extends LitElement {
           (kid) => this.kid(kid),
         )}
         ${this.grabs()} ${this.soon()}
+      </div>
+      <div class="btns foot">
+        <button @click=${() => go(this, "chores/new")}>New chore</button>
+        <button @click=${() => go(this, "wall")}>See the wall</button>
       </div>
     </div>`;
   }
@@ -256,12 +268,6 @@ export class Today extends LitElement {
   }
 
   private kid(kid: Kid) {
-    const today = this.board.today;
-    const todo = (item: Item) =>
-      html`<li>
-        <span>${item.name}</span>
-        <span class=${item.timing === "late" ? "late" : ""}>${when(item, today, true)}</span>
-      </li>`;
     return html`<section class="kid ${colorOf(this.board, kid)}" aria-label=${kid.name}>
       <div class="top">
         <h2>${kid.name}</h2>
@@ -273,7 +279,7 @@ export class Today extends LitElement {
         }
       </small>
       <ul>
-        ${kid.todo.map(todo)}
+        ${kid.todo.map((item) => this.item(item, kid))}
         ${kid.done.map(
           (turn) =>
             html`<li>
@@ -281,15 +287,93 @@ export class Today extends LitElement {
               <span>${turn.state === "waiting" ? "waiting for you" : "approved"}</span>
             </li>`,
         )}
-        ${[...kid.early, ...kid.bonus].map(
-          (item) =>
-            html`<li>
-              <span>${item.name}</span>
-              <span>${when(item, today, true)}${item.bonus ? ", optional" : ", can do early"}</span>
-            </li>`,
+        ${[...kid.early, ...kid.bonus].map((item) =>
+          this.item(item, kid, item.bonus ? ", optional" : ", can do early"),
         )}
       </ul>
     </section>`;
+  }
+
+  /** One thing to do. Click it for what a parent can do about it. */
+  private item(item: Item, kid: Kid | null, extra = "") {
+    const key = [item.chore_id, item.period, item.slot, kid?.id].join("/");
+    const open = this.opened === key;
+    return html`<li class="item">
+      <button class="what" aria-expanded=${open} @click=${() => (this.opened = open ? "" : key)}>
+        <span>${item.name}</span>
+        <span class=${item.timing === "late" ? "late" : ""}
+          >${when(item, this.board.today, true)}${extra}</span
+        >
+      </button>
+      ${open ? this.choices(item, kid) : nothing}
+    </li>`;
+  }
+
+  private choices(item: Item, kid: Kid | null) {
+    const { chore_id, period, slot } = item;
+    const turn = { chore_id, period, slot };
+    const redo = item.doers.length > 0;
+    const able = this.board.kids.filter((k) => item.kids.includes(k.id));
+    const did = (kids: number[]) => {
+      const names = namesOf(this.board, kids);
+      const each = kids.length > 1 ? " each" : "";
+      return this.act(
+        "done",
+        { ...turn, kids },
+        item.needs_approval
+          ? approvedByYou(names, item.points, each)
+          : `Nice one, ${names}! +${item.points}${each}`,
+      );
+    };
+    const give = ["turns", "anyone"].includes(item.who) && !redo;
+    return html`<div class="choices">
+      <div class="btns">
+        ${
+          kid
+            ? html`<button @click=${() => did(redo ? item.doers : [kid.id])}>
+                ${namesOf(this.board, redo ? item.doers : [kid.id])} did it
+              </button>`
+            : item.who === "together"
+              ? html`<button @click=${() => go(this, "wall")}>Say who did it, on the wall</button>`
+              : able.map((k) => html`<button @click=${() => did([k.id])}>${k.name} did it</button>`)
+        }
+      </div>
+      ${
+        give
+          ? html`<div class="btns">
+              ${able
+                .filter((k) => k.id !== kid?.id)
+                .map(
+                  (k) =>
+                    html`<button
+                      @click=${() =>
+                        this.act(
+                          "hand_over",
+                          { ...turn, kid: k.id },
+                          `${item.name} is ${k.name}'s this time`,
+                        )}
+                    >
+                      Give to ${k.name}
+                    </button>`,
+                )}
+            </div>`
+          : nothing
+      }
+      <div class="btns">
+        <button
+          @click=${() => this.act("skip", turn, `${item.name} skipped this time. Nobody loses points`)}
+        >
+          Skip this time
+        </button>
+        <button @click=${() => go(this, `chores/${chore_id}`)}>Edit chore</button>
+      </div>
+    </div>`;
+  }
+
+  private get empty(): boolean {
+    const { kids, up_for_grabs, coming_up = [], chores_to_check = [] } = this.board;
+    const has = (k: Kid) => k.todo.length + k.early.length + k.bonus.length + k.done.length > 0;
+    return !kids.some(has) && !up_for_grabs.length && !coming_up.length && !chores_to_check.length;
   }
 
   private grabs() {
@@ -299,15 +383,7 @@ export class Today extends LitElement {
       <ul>
         ${
           items.length
-            ? items.map(
-                (item) =>
-                  html`<li>
-                    <span>${item.name}</span>
-                    <span class=${item.timing === "late" ? "late" : ""}
-                      >${when(item, this.board.today, true)}</span
-                    >
-                  </li>`,
-              )
+            ? items.map((item) => this.item(item, null))
             : html`<li>Nothing right now</li>`
         }
       </ul>
@@ -534,6 +610,48 @@ export class Today extends LitElement {
         padding: 7px 0;
         border-top: 1px solid var(--line);
         overflow-wrap: anywhere;
+      }
+      .kid li.item {
+        display: block;
+        padding: 0;
+      }
+      .what {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        gap: 12px;
+        width: 100%;
+        min-height: 44px;
+        padding: 4px 0;
+        border: 0;
+        border-radius: 6px;
+        background: none;
+        font-weight: 400;
+        text-align: left;
+        overflow-wrap: anywhere;
+      }
+      .what:hover span:first-child {
+        text-decoration: underline;
+        text-underline-offset: 3px;
+      }
+      .choices {
+        display: grid;
+        gap: 8px;
+        padding: 2px 0 14px;
+      }
+      .kid li span:first-child {
+        min-width: max-content;
+      }
+      .kid li.item span:first-child {
+        min-width: 0;
+      }
+      .foot {
+        margin-top: 28px;
+      }
+      .first {
+        background: var(--sun);
+        color: #1d1b22;
+        border-color: var(--sun);
       }
       .kid li span + span {
         color: var(--soft);

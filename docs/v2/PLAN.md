@@ -278,9 +278,9 @@ Each ends with something you can check. Don't start the next until it passes.
 - Browser tests at wall, phone and laptop sizes, inside Home Assistant.
 - **Done when:** one real week has run on the wall and a phone with seeded chores, without touching the Pi.
 
-### Phase 4: setting things up (medium)
+### Phase 4: setting things up (medium) (built)
 - Create/edit with live preview, templates, chore list, pause, vacation, skip and reassign.
-- Rewards and Family screens, starting balances, points history, calendar.
+- Rewards and Family screens, starting balances, points history. Home Assistant's own calendar shows what's due beyond the next week.
 - **Done when:** all your real chores can be entered from a phone, each in under 30 seconds.
 
 ### Phase 5: beyond the panel (small)
